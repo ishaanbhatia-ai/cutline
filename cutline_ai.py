@@ -40,6 +40,16 @@ from pydantic import BaseModel, Field
 
 DEFAULT_MODEL = os.environ.get("CUTLINE_MODEL", "gemini-3.5-flash")
 CHUNK_SECONDS = 600
+FONTS_DIR = Path(__file__).resolve().parent / "fonts"
+
+
+def ffmpeg_bin():
+    """System ffmpeg if installed, else the static build shipped with imageio-ffmpeg (used on Vercel)."""
+    found = os.environ.get("FFMPEG_BIN") or shutil.which("ffmpeg")
+    if found:
+        return found
+    import imageio_ffmpeg
+    return imageio_ffmpeg.get_ffmpeg_exe()
 
 # ---------------------------------------------------------------- schemas (what Gemini must return)
 class Segment(BaseModel):
@@ -87,20 +97,28 @@ def run(cmd, cwd=None):
     return r.stdout
 
 
-def need(tool):
-    if not shutil.which(tool):
-        sys.exit(f"'{tool}' not found. Install ffmpeg (Windows: winget install Gyan.FFmpeg) and reopen the terminal.")
+def need_ffmpeg():
+    try:
+        ffmpeg_bin()
+    except Exception:
+        sys.exit("ffmpeg not found. Install it (Windows: winget install Gyan.FFmpeg) or pip install imageio-ffmpeg.")
 
 
-def duration(path):
-    out = run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", str(path)])
-    return float(json.loads(out)["format"]["duration"])
+def duration(src):
+    """Length in seconds of a local file or an http(s) URL, read from ffmpeg's header probe."""
+    r = subprocess.run([ffmpeg_bin(), "-hide_banner", "-i", str(src)], capture_output=True, text=True)
+    m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", r.stderr)
+    if not m:
+        raise RuntimeError(f"Could not read the video's length: {r.stderr[-300:]}")
+    h, mi, se = m.groups()
+    return int(h) * 3600 + int(mi) * 60 + float(se)
 
 
-def video_size(path):
-    out = run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", str(path)])
-    s = json.loads(out)["streams"][0]
-    return int(s["width"]), int(s["height"])
+def extract_audio(src, start, length, out):
+    """Mono 16 kHz MP3 of [start, start+length) — works on a local path or a URL (ffmpeg seeks over HTTP)."""
+    run([ffmpeg_bin(), "-y", "-v", "error", "-ss", f"{start}", "-t", f"{length}", "-i", str(src),
+         "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", str(out)])
+    return Path(out)
 
 
 def ts(sec):
@@ -145,9 +163,7 @@ def prepare_audio(video, work):
     start = 0.0
     i = 0
     while start < total:
-        out = work / f"audio_{i:02d}.mp3"
-        run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start}", "-t", f"{CHUNK_SECONDS}", "-i", str(video),
-             "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", str(out)])
+        out = extract_audio(video, start, CHUNK_SECONDS, work / f"audio_{i:02d}.mp3")
         chunks.append((out, start))
         start += CHUNK_SECONDS
         i += 1
@@ -176,27 +192,35 @@ def upload_and_wait(client, path):
     raise RuntimeError("Upload took too long")
 
 
-def transcribe(client, model, chunks):
-    segments = []
-    language = ""
-    for path, offset in chunks:
-        print(f"   transcribing {path.name} (from {ts(offset)}) …")
-        f = upload_and_wait(client, path)
+def transcribe_chunk(client, model, path, offset):
+    """One audio chunk → (language, segments with times relative to the full video)."""
+    f = upload_and_wait(client, Path(path))
+    try:
+        t = call_gemini(client, model, [f, TRANSCRIBE_PROMPT], Transcript, temperature=0.0)
+    finally:
         try:
-            t = call_gemini(client, model, [f, TRANSCRIBE_PROMPT], Transcript, temperature=0.0)
-        finally:
-            try:
-                client.files.delete(name=f.name)
-            except Exception:
-                pass
-        language = language or t.language
-        for s in t.segments:
-            if s.end <= s.start or not s.text.strip():
-                continue
-            segments.append({"start": round(s.start + offset, 2), "end": round(s.end + offset, 2),
-                             "speaker": s.speaker, "text": s.text.strip()})
+            client.files.delete(name=f.name)
+        except Exception:
+            pass
+    segs = [{"start": round(s.start + offset, 2), "end": round(s.end + offset, 2), "speaker": s.speaker, "text": s.text.strip()}
+            for s in t.segments if s.end > s.start and s.text.strip()]
+    return t.language, segs
+
+
+def transcribe(client, model, chunks):
+    segments, language = [], ""
+    for path, offset in chunks:
+        print(f"   transcribing {Path(path).name} (from {ts(offset)}) …")
+        lang, segs = transcribe_chunk(client, model, path, offset)
+        language = language or lang
+        segments += segs
     segments.sort(key=lambda s: s["start"])
     return {"language": language, "segments": segments}
+
+
+def find_moments(client, model, transcript, n, lo, hi, audience, total):
+    raw = call_gemini(client, model, moments_prompt(transcript, n * 2, lo, hi, audience), Moments, temperature=0.5).moments
+    return rank_and_check(raw, transcript, n, lo, hi, total)
 
 
 # ---------------------------------------------------------------- 3. find moments
@@ -294,8 +318,8 @@ WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,Arial,86,{prim},{hi},&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,2,80,80,520,1
-Style: Hook,Arial,58,&H00FFFFFF,&H00FFFFFF,&H00000000,&HA0000000,-1,0,0,0,100,100,0,0,3,18,0,8,90,90,230,1
+Style: Cap,DejaVu Sans,82,{prim},{hi},&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,2,80,80,520,1
+Style: Hook,DejaVu Sans,54,&H00FFFFFF,&H00FFFFFF,&H00000000,&HA0000000,-1,0,0,0,100,100,0,0,3,18,0,8,90,90,230,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -323,15 +347,17 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 
 def render(video, clip, segs, outdir, style, crop_x):
-    w, h = video_size(video)
+    """Cut one clip from a local file or URL into outdir/<id>.mp4 (9:16, burned-in captions)."""
+    outdir = Path(outdir)
     ass = outdir / f"{clip['id']}.ass"
     ass.write_text(build_ass(clip, segs, style), encoding="utf-8")
     # 9:16 window; crop_x 0..1 picks where the window sits horizontally (0.5 = centre)
     vf = (f"crop='min(iw,ih*9/16)':ih:'(iw-min(iw,ih*9/16))*{crop_x}':0,"
           f"scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,"
-          f"ass={ass.name}")
+          f"ass={ass.name}:fontsdir={os.path.relpath(FONTS_DIR, outdir).replace(os.sep, '/')}")
     out = f"{clip['id']}.mp4"
-    run(["ffmpeg", "-y", "-v", "error", "-ss", f"{clip['start']}", "-to", f"{clip['end']}", "-i", str(Path(video).resolve()),
+    src = str(video) if str(video).startswith(("http://", "https://")) else str(Path(video).resolve())
+    run([ffmpeg_bin(), "-y", "-v", "error", "-ss", f"{clip['start']}", "-to", f"{clip['end']}", "-i", src,
          "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac", "-b:a", "128k",
          "-movflags", "+faststart", out], cwd=outdir)
     return outdir / out
@@ -349,7 +375,7 @@ def write_report(outdir, video, transcript, clips, rejected, model):
         md += [f"## {c['id']} · {c['title']}  ({ts(c['start'])}–{ts(c['end'])}, {c['duration']}s) · score {c['score']}",
                f"**Hook:** {c['hook']}  ", f"**Type:** {c['type']}  ", f"**Caption:** {c['caption']}  ",
                f"**Hashtags:** {' '.join('#' + h for h in c['hashtags'])}  ",
-               f"**Scores:** " + ", ".join(f"{k} {v}" for k, v in c["scores"].items()) + "  ",
+               "**Scores:** " + ", ".join(f"{k} {v}" for k, v in c["scores"].items()) + "  ",
                f"**Why:** {c['why']}", ""]
     if rejected:
         md += ["## Rejected by checks", *[f"- {ts(r['start'])}–{ts(r['end'])} {r['title']}: {r['rejected']}" for r in rejected]]
@@ -399,7 +425,7 @@ def main():
     ap.add_argument("--from-json", type=Path, help="re-render from an earlier clips.json without calling Gemini")
     args = ap.parse_args()
 
-    need("ffmpeg"); need("ffprobe")
+    need_ffmpeg()
     if not args.video.is_file():
         sys.exit(f"Video not found: {args.video}")
     outdir = args.out / args.video.stem

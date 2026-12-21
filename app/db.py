@@ -1,0 +1,122 @@
+"""Postgres access. One short-lived connection per unit of work (serverless-friendly, works with Neon's pooler)."""
+
+import json
+from contextlib import contextmanager
+
+import psycopg
+from psycopg.rows import dict_row
+
+from .config import settings
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS projects (
+  id           BIGSERIAL PRIMARY KEY,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  finished_at  TIMESTAMPTZ,
+  title        TEXT NOT NULL,
+  client       TEXT NOT NULL DEFAULT 'Own channel',
+  source_url   TEXT NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'queued',      -- queued | running | ready | failed
+  stage        INT  NOT NULL DEFAULT 0,             -- 0 prepare · 1 transcribe · 2 moments · 3 check · 4 render · 5 ready
+  message      TEXT,
+  error        TEXT,
+  duration     DOUBLE PRECISION,
+  language     TEXT,
+  model        TEXT,
+  options      JSONB NOT NULL,
+  chunks_total INT NOT NULL DEFAULT 0,
+  rejected     JSONB
+);
+CREATE TABLE IF NOT EXISTS chunks (
+  project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  idx        INT NOT NULL,
+  status     TEXT NOT NULL DEFAULT 'pending',       -- pending | done | failed
+  attempts   INT NOT NULL DEFAULT 0,
+  PRIMARY KEY (project_id, idx)
+);
+CREATE TABLE IF NOT EXISTS segments (
+  project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  chunk      INT NOT NULL,
+  start_s    DOUBLE PRECISION NOT NULL,
+  end_s      DOUBLE PRECISION NOT NULL,
+  speaker    TEXT,
+  text       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS segments_project ON segments(project_id, start_s);
+CREATE TABLE IF NOT EXISTS clips (
+  id             BIGSERIAL PRIMARY KEY,
+  project_id     BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  key            TEXT NOT NULL,
+  start_s        DOUBLE PRECISION NOT NULL,
+  end_s          DOUBLE PRECISION NOT NULL,
+  duration       DOUBLE PRECISION NOT NULL,
+  title TEXT, hook TEXT, type TEXT, quote TEXT, caption TEXT, why TEXT,
+  hashtags       JSONB NOT NULL DEFAULT '[]',
+  scores         JSONB NOT NULL DEFAULT '{}',
+  score          INT NOT NULL DEFAULT 0,
+  status         TEXT NOT NULL DEFAULT 'review',   -- review | approved | discarded
+  style          TEXT NOT NULL DEFAULT 'bold',
+  crop_x         DOUBLE PRECISION NOT NULL DEFAULT 0.5,
+  render_status  TEXT NOT NULL DEFAULT 'pending',  -- pending | done | failed
+  render_version INT NOT NULL DEFAULT 1,
+  video_url      TEXT,
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (project_id, key)
+);
+CREATE TABLE IF NOT EXISTS events (
+  id         BIGSERIAL PRIMARY KEY,
+  at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  project_id BIGINT,
+  level      TEXT NOT NULL,
+  message    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS login_attempts (
+  ip TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), ok BOOLEAN NOT NULL
+);
+"""
+
+_ready = False
+
+
+class NotConfigured(RuntimeError):
+    pass
+
+
+@contextmanager
+def conn():
+    """Yields an autocommit connection; use `with c.transaction():` for multi-statement atomicity."""
+    global _ready
+    if not settings.database_url:
+        raise NotConfigured("No database. In Vercel → Storage, create a Neon Postgres database and connect it.")
+    c = psycopg.connect(settings.database_url, row_factory=dict_row, autocommit=True, connect_timeout=10)
+    try:
+        if not _ready:
+            c.execute(SCHEMA)
+            _ready = True
+        yield c
+    finally:
+        c.close()
+
+
+def one(sql, args=()):
+    with conn() as c:
+        return c.execute(sql, args).fetchone()
+
+
+def all_(sql, args=()):
+    with conn() as c:
+        return c.execute(sql, args).fetchall()
+
+
+def run(sql, args=()):
+    with conn() as c:
+        c.execute(sql, args)
+
+
+def log(project_id, level, message):
+    """Activity feed + structured log line (shows in Vercel's runtime logs)."""
+    print(json.dumps({"level": level, "project_id": project_id, "msg": message}), flush=True)
+    try:
+        run("INSERT INTO events(project_id, level, message) VALUES (%s,%s,%s)", (project_id, level, message[:500]))
+    except Exception:
+        pass

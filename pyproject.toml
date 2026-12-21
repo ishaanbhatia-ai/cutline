@@ -1,0 +1,33 @@
+[project]
+name = "cutline"
+version = "1.0.0"
+description = "AI clipping studio: Gemini finds the best moments in long videos and renders captioned 9:16 clips."
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "python-multipart>=0.0.9",
+    "pydantic>=2.7",
+    "psycopg[binary]>=3.2",
+    "google-genai>=1.0",
+    "vercel>=0.3",
+    "imageio-ffmpeg>=0.5",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27", "uvicorn>=0.30", "ruff>=0.6"]
+
+[tool.vercel]
+entrypoint = "app.main:app"
+
+[[tool.vercel.subscribers]]
+entrypoint = "worker"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 140
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP"]
+ignore = ["E501", "B008"]

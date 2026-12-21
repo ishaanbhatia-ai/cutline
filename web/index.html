@@ -76,7 +76,7 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
   <button class="nav" data-v="projects">Projects <span class="ct" id="ctP">0</span></button>
   <button class="nav" data-v="review">Review queue <span class="ct" id="ctR">0</span></button>
   <button class="nav" data-v="approved">Ready to post <span class="ct" id="ctA">0</span></button>
-  <div class="health" id="health">Checking server…</div>
+  <div class="health" id="health">Checking server…</div><button class="nav" id="logout" style="margin-top:6px;font-size:12px">Sign out</button>
 </aside>
 <main>
 <section class="view on" id="v-overview">
@@ -128,101 +128,119 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
   </div>
 </div></div>
 <div class="toast" id="toast" role="status"></div>
+<div class="modal" id="mLogin" role="dialog" aria-modal="true" aria-labelledby="lT"><div class="mbox" style="width:min(380px,100%)">
+  <div class="brand" style="padding:0 0 14px"><div class="logo"></div>Cutline</div>
+  <h2 id="lT" style="margin-bottom:12px">Sign in</h2>
+  <form id="loginForm"><label for="pw">Workspace password</label><input id="pw" type="password" autocomplete="current-password" required>
+  <button class="pri" style="width:100%;margin-top:12px" type="submit">Sign in</button><div class="err" id="lErr"></div></form>
+</div></div>
 
-<script>
+<script type="module">
+import { upload } from "./vendor/blob-client.js";  // @vercel/blob 3.0.1 client, bundled with esbuild
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const mmss=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,"0")}`;
 const STAGES=["Prepare","Transcribe","Find moments","Rank & check","Render","Ready"];
-let view="overview",back="review",pollT,toastT;
+let view="overview",back="review",pollT,toastT,H={};
 function toast(m){$("#toast").innerHTML=m;$("#toast").classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>$("#toast").classList.remove("on"),2800)}
-async function api(p,o={}){const r=await fetch(p,o);let j=null;try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j&&j.detail?(typeof j.detail==="string"?j.detail:JSON.stringify(j.detail)):`HTTP ${r.status}`);return j}
+async function api(p,o={}){const r=await fetch(p,{credentials:"same-origin",...o});let j=null;try{j=await r.json()}catch(e){}
+  if(r.status===401){$("#mLogin").classList.add("on");throw new Error("Sign in first")}
+  if(!r.ok)throw new Error(j&&j.detail?(typeof j.detail==="string"?j.detail:JSON.stringify(j.detail)):`HTTP ${r.status}`);return j}
 const json=(m,b)=>({method:m,headers:{"content-type":"application/json"},body:JSON.stringify(b)});
-function go(v){if(v!=="studio")back=v;view=v;$$(".view").forEach(e=>e.classList.toggle("on",e.id==="v-"+v));$$(".nav").forEach(b=>b.classList.toggle("on",b.dataset.v===v));load();scrollTo(0,0)}
-$$(".nav").forEach(b=>b.onclick=()=>go(b.dataset.v));
-const vsrc=c=>`/media/${c.project_id}/${c.key}.mp4?v=${Math.round(c.updated||0)}`;
+function go(v){if(v!=="studio")back=v;view=v;$$(".view").forEach(e=>e.classList.toggle("on",e.id==="v-"+v));$$(".nav[data-v]").forEach(b=>b.classList.toggle("on",b.dataset.v===v));load().catch(e=>{});scrollTo(0,0)}
+window.go=go;$$(".nav[data-v]").forEach(b=>b.onclick=()=>go(b.dataset.v));
 const badge=s=>s==="approved"?'<span class="badge b-ok">Approved</span>':s==="discarded"?'<span class="badge b-hot">Discarded</span>':'<span class="badge b-warn">Needs review</span>';
-const card=c=>`<div class="card" onclick="openClip(${c.id})">${c.rendered===1?`<video src="${vsrc(c)}#t=1" muted preload="metadata" playsinline onmouseenter="this.play()" onmouseleave="this.pause()"></video>`:'<div class="ph"></div>'}<div class="t">${esc(c.hook)}</div><div class="m"><span>${esc(c.project||"")}</span><span class="mono">${c.score} · ${Math.round(c.duration)}s</span></div></div>`;
+const card=c=>`<div class="card" onclick="openClip(${c.id})">${c.render_status==="done"&&c.video_url?`<video src="${esc(c.video_url)}#t=1" muted preload="metadata" playsinline onmouseenter="this.play()" onmouseleave="this.pause()"></video>`:`<div class="ph" style="display:grid;place-items:center;color:var(--dim);font-size:12px">${c.render_status==="failed"?"Render failed":"Rendering…"}</div>`}<div class="t">${esc(c.hook)}</div><div class="m"><span>${esc(c.project||"")}</span><span class="mono">${c.score} · ${Math.round(c.duration)}s</span></div></div>`;
 
-async function health(){try{const h=await api("/api/health");$("#health").innerHTML=`<span><span class="dot ${h.gemini_key?"ok":"bad"}"></span>Gemini key</span><span><span class="dot ${h.ffmpeg?"ok":"bad"}"></span>ffmpeg</span><span class="dim mono" style="font-size:11px">${esc(h.model)}${h.queue?` · ${h.queue} in queue`:""}</span>`}catch(e){$("#health").innerHTML='<span><span class="dot bad"></span>Server offline</span>'}}
+async function health(){try{H=await api("/api/health");const d=(ok,t)=>`<span><span class="dot ${ok?"ok":"bad"}"></span>${t}</span>`;
+  $("#health").innerHTML=d(H.database,"Database")+d(H.gemini_key,"Gemini key")+d(H.storage==="blob","Blob storage"+(H.storage==="local"?" (local)":""))+`<span class="dim mono" style="font-size:11px">${esc(H.model)} · ≤${H.max_minutes} min videos</span>`}catch(e){$("#health").innerHTML='<span><span class="dot bad"></span>Server offline</span>'}}
 async function counts(){try{const s=await api("/api/stats");$("#ctP").textContent=s.projects.n;$("#ctR").textContent=s.clips.review||0;$("#ctA").textContent=s.clips.approved||0;return s}catch(e){}}
 
 async function load(){
   const s=await counts();
   if(view==="overview"&&s){
-    $("#kpis").innerHTML=[["Projects",s.projects.n,`${s.projects.busy||0} processing · ${s.projects.failed||0} failed`],["Video processed",mmss(s.projects.minutes),"minutes:seconds of source"],["Clips found",s.clips.n,`${s.clips.review||0} to review · ${s.clips.approved||0} approved`],["Average score",Math.round(s.clips.avg_score)||"–","weighted hook, pacing, emotion, trend, clarity"]].map(([l,v,h])=>`<div class="p kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="h">${h}</div></div>`).join("");
-    const cl=await api("/api/clips");$("#latest").innerHTML=cl.length?cl.slice(0,6).map(card).join(""):'<div class="empty">No clips yet. Upload your first video.</div>';
-    const mx=Math.max(1,...s.types.map(t=>t.n));$("#types").innerHTML=s.types.length?s.types.map(t=>`<div class="score"><span>${esc(t.type)}</span><div class="t"><span style="width:${100*t.n/mx}%"></span></div><span class="mono">${t.n}</span></div>`).join(""):'<div class="sub">Appears after your first project.</div>';
+    $("#kpis").innerHTML=[["Projects",s.projects.n,`${s.projects.busy||0} processing · ${s.projects.failed||0} failed`],["Video processed",mmss(s.projects.seconds),"minutes:seconds of source"],["Clips found",s.clips.n,`${s.clips.review||0} to review · ${s.clips.approved||0} approved`],["Average score",Math.round(s.clips.avg_score)||"–","weighted hook, pacing, emotion, trend, clarity"]].map(([l,v,h])=>`<div class="p kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="h">${h}</div></div>`).join("");
+    const cl=await api("/api/clips?limit=6");$("#latest").innerHTML=cl.length?cl.map(card).join(""):'<div class="empty">No clips yet. Upload your first video.</div>';
+    const mx=Math.max(1,...s.types.map(t=>t.n));$("#types").innerHTML=(s.types.length?s.types.map(t=>`<div class="score"><span>${esc(t.type)}</span><div class="t"><span style="width:${100*t.n/mx}%"></span></div><span class="mono">${t.n}</span></div>`).join(""):'<div class="sub">Appears after your first project.</div>')
+      +(s.events.length?`<h2 style="margin:18px 0 8px">Activity</h2>`+s.events.map(e=>`<div class="sub" style="padding:4px 0;border-bottom:1px solid var(--line)"><span class="badge ${e.level==="error"?"b-hot":e.level==="warn"?"b-warn":e.level==="ok"?"b-ok":"b-acc"}">${esc(e.level)}</span> ${esc(e.message)}</div>`).join(""):"");
   }
   if(view==="projects"){
     const ps=await api("/api/projects");
     $("#tProj").innerHTML=ps.length?ps.map(p=>`<tr class="row" onclick="${p.status==="ready"?"go('review')":""}"><td><b>${esc(p.title)}</b><div class="sub" style="font-size:12px">${esc(p.message||"")}${p.error?` · <span style="color:#fb7185">${esc(p.error)}</span>`:""}</div></td><td>${esc(p.client)}</td><td class="mono">${p.duration?mmss(p.duration):"–"}</td>
       <td><div class="pipe">${STAGES.map((t,i)=>`<span class="st ${p.status==="ready"||i<p.stage?"done":i===p.stage&&p.status==="running"?"run":""}">${t}</span>`).join("")}</div></td><td class="mono">${p.n_clips||"–"}</td>
       <td>${p.status==="ready"?'<span class="badge b-ok">Ready</span>':p.status==="failed"?`<button onclick="event.stopPropagation();retry(${p.id})">Retry</button>`:'<span class="badge b-acc">'+(p.status==="queued"?"Queued":"Running")+'</span>'}</td></tr>`).join(""):'<tr><td colspan="6" class="empty">No projects yet.</td></tr>';
-    clearTimeout(pollT);if(ps.some(p=>p.status==="running"||p.status==="queued"))pollT=setTimeout(()=>view==="projects"&&load(),2000);
+    clearTimeout(pollT);if(ps.some(p=>p.status==="running"||p.status==="queued"))pollT=setTimeout(()=>view==="projects"&&load(),3000);
   }
-  if(view==="review"){const cl=await api("/api/clips?status=review");$("#revClips").innerHTML=cl.length?cl.map(card).join(""):'<div class="empty">All caught up.</div>'}
-  if(view==="approved"){const cl=await api("/api/clips?status=approved");$("#appClips").innerHTML=cl.length?cl.map(c=>card(c)).join(""):'<div class="empty">Approve clips in the review queue.</div>'}
+  if(view==="review"){const cl=await api("/api/clips?status=review");$("#revClips").innerHTML=cl.length?cl.map(card).join(""):'<div class="empty">All caught up.</div>';clearTimeout(pollT);if(cl.some(c=>c.render_status==="pending"))pollT=setTimeout(()=>view==="review"&&load(),3000)}
+  if(view==="approved"){const cl=await api("/api/clips?status=approved");$("#appClips").innerHTML=cl.length?cl.map(card).join(""):'<div class="empty">Approve clips in the review queue.</div>'}
 }
-async function retry(id){await api(`/api/projects/${id}/retry`,{method:"POST"});toast("Queued again");load()}
+window.retry=async id=>{try{await api(`/api/projects/${id}/retry`,{method:"POST"});toast("Started again");load()}catch(e){toast(esc(e.message))}};
 
 /* studio */
-let cur=null,curP=null;
-async function openClip(id){
-  const all=await api("/api/clips");cur=all.find(c=>c.id===id);curP=await api(`/api/projects/${cur.project_id}`);go("studio");renderStudio()}
-async function renderStudio(){
-  const c=cur;let tr=[];try{tr=(await (await fetch(`/api/projects/${c.project_id}/transcript`)).json()).transcript||[]}catch(e){}
-  $("#stStatus").innerHTML=badge(c.status);
-  const sc=c.scores||{};
+let cur=null,curP=null,tr=[];
+window.openClip=async id=>{const p0=(await api("/api/clips")).find(c=>c.id===id);curP=await api(`/api/projects/${p0.project_id}`);cur=curP.clips.find(c=>c.id===id);
+  tr=(await api(`/api/projects/${p0.project_id}/transcript`)).segments;go("studio");renderStudio()};
+function renderStudio(){
+  const c=cur;$("#stStatus").innerHTML=badge(c.status);const sc=c.scores||{};
   $("#studio").innerHTML=`<div class="studio">
-   <div class="p player">${c.rendered===1?`<video id="vid" src="${vsrc(c)}" controls playsinline></video>`:c.rendered===0?'<div class="empty">Rendering…</div>':'<div class="empty">Render failed</div>'}
+   <div class="p player">${c.render_status==="done"?`<video id="vid" src="${esc(c.video_url)}" controls playsinline></video>`:c.render_status==="pending"?'<div class="empty">Rendering…</div>':'<div class="empty">Render failed. Try re-render.</div>'}
      <div style="display:flex;gap:8px;margin-top:10px"><select id="style" aria-label="Caption style"><option value="bold">Bold pop</option><option value="clean">Clean violet</option><option value="neon">Neon cyan</option></select><button id="rr" style="white-space:nowrap">Re-render</button></div>
      <label style="margin-top:10px" for="crop">Framing (left ↔ right)</label><input type="range" id="crop" min="0" max="1" step="0.05" value="${c.crop_x??.5}" style="padding:0;border:0;background:none;accent-color:var(--acc)">
-     <a class="sub" href="${vsrc(c)}" download="${esc(c.key)}.mp4" style="display:block;margin-top:8px">⬇ Download MP4</a></div>
+     ${c.video_url?`<a class="sub" href="${esc(c.video_url)}" download="${esc(c.key)}.mp4" target="_blank" rel="noopener" style="display:block;margin-top:8px">⬇ Download MP4</a>`:""}</div>
    <div class="g" style="align-content:start">
-     <div class="p"><h2 style="margin-bottom:4px">${esc(c.title)}</h2><div class="sub">${esc(curP.title)} · ${mmss(c.start)}–${mmss(c.end)} · ${Math.round(c.duration)}s · ${esc(c.type)}</div>
-       <p style="margin:10px 0 0;color:var(--mute)">Why: ${esc(c.why)}</p><p class="sub" style="margin:6px 0 0">Anchor quote (checked against transcript): “${esc(c.quote)}”</p></div>
-     <div class="p"><div class="form"><div class="full"><label for="hook">On-screen hook</label><input id="hook" value="${esc(c.hook)}"></div>
-       <div class="full"><label for="cap">Caption</label><textarea id="cap">${esc(c.caption)}</textarea></div>
+     <div class="p"><h2 style="margin-bottom:4px">${esc(c.title)}</h2><div class="sub">${esc(curP.title)} · ${mmss(c.start_s)}–${mmss(c.end_s)} · ${Math.round(c.duration)}s · ${esc(c.type)}</div>
+       <p style="margin:10px 0 0;color:var(--mute)">Why: ${esc(c.why)}</p><p class="sub" style="margin:6px 0 0">Anchor quote (checked against the transcript): “${esc(c.quote)}”</p></div>
+     <div class="p"><div class="form"><div class="full"><label for="hook">On-screen hook</label><input id="hook" maxlength="120" value="${esc(c.hook)}"></div>
+       <div class="full"><label for="cap">Caption</label><textarea id="cap" maxlength="2200">${esc(c.caption)}</textarea></div>
        <div class="full"><label for="tags">Hashtags (space separated)</label><input id="tags" value="${esc((c.hashtags||[]).join(" "))}"></div>
        <div class="full" style="display:flex;gap:8px;flex-wrap:wrap"><button id="save">Save text</button><button class="okb" id="ok">Approve</button><button class="badb" id="no">Discard</button><button id="copy">Copy caption</button></div></div>
-       <div class="sub" style="margin-top:8px">Changing the hook needs a re-render to update the video.</div></div>
-     <div class="p"><h2 style="margin-bottom:8px">Transcript</h2><div class="trans" id="trans">${tr.length?tr.filter(s=>s.end>c.start-20&&s.start<c.end+20).map(s=>{const inn=s.end>c.start&&s.start<c.end;return `<div><span class="ts">${mmss(s.start)}</span>${inn?`<mark>${esc(s.text)}</mark>`:esc(s.text)}</div>`}).join(""):'<span class="dim">Transcript unavailable</span>'}</div></div>
+       <div class="sub" style="margin-top:8px">A new hook shows in the video after a re-render.</div></div>
+     <div class="p"><h2 style="margin-bottom:8px">Transcript</h2><div class="trans">${tr.length?tr.filter(s=>s.end>c.start_s-20&&s.start<c.end_s+20).map(s=>{const inn=s.end>c.start_s&&s.start<c.end_s;return `<div><span class="ts">${mmss(s.start)}</span>${inn?`<mark>${esc(s.text)}</mark>`:esc(s.text)}</div>`}).join(""):'<span class="dim">Transcript unavailable</span>'}</div></div>
    </div>
    <div class="p"><div class="top" style="margin-bottom:8px"><h2>Score</h2><b class="mono" style="font-size:22px;color:var(--acc2)">${c.score}</b></div>
-     ${Object.entries(sc).map(([k,v])=>`<div class="score"><span>${k.replace("_"," ")}</span><div class="t"><span style="width:${v}%"></span></div><span class="mono">${v}</span></div>`).join("")}
-     <div class="sub" style="margin-top:10px">Weights: hook 30%, emotion 20%, clarity 20%, pacing 15%, trend fit 15%.</div></div>
-  </div>`;
+     ${Object.entries(sc).map(([k,v])=>`<div class="score"><span>${esc(k.replace("_"," "))}</span><div class="t"><span style="width:${v}%"></span></div><span class="mono">${v}</span></div>`).join("")}
+     <div class="sub" style="margin-top:10px">Weights: hook 30%, emotion 20%, clarity 20%, pacing 15%, trend fit 15%.</div></div></div>`;
   $("#style").value=c.style||"bold";
-  $("#rr").onclick=async()=>{await api(`/api/clips/${c.id}/render`,json("POST",{style:$("#style").value,crop_x:+$("#crop").value}));toast("Re-rendering…");pollClip()};
-  const patch=async b=>{cur=await api(`/api/clips/${c.id}`,json("PATCH",b));cur.project=curP.title};
-  $("#save").onclick=async()=>{await patch({hook:$("#hook").value,caption:$("#cap").value,hashtags:$("#tags").value.split(/\s+/).filter(Boolean).map(t=>t.replace(/^#/,""))});toast("Saved");counts()};
+  const patch=async b=>{cur={...cur,...await api(`/api/clips/${c.id}`,json("PATCH",b))}};
+  $("#rr").onclick=async()=>{try{await patch({hook:$("#hook").value});await api(`/api/clips/${c.id}/render`,json("POST",{style:$("#style").value,crop_x:+$("#crop").value}));cur.render_status="pending";renderStudio();toast("Re-rendering…");pollClip()}catch(e){toast(esc(e.message))}};
+  $("#save").onclick=async()=>{try{await patch({hook:$("#hook").value,caption:$("#cap").value,hashtags:$("#tags").value.split(/\s+/).filter(Boolean)});toast("Saved")}catch(e){toast(esc(e.message))}};
   $("#ok").onclick=async()=>{await patch({status:"approved",hook:$("#hook").value,caption:$("#cap").value});toast("Approved · in Ready to post");nextClip()};
   $("#no").onclick=async()=>{await patch({status:"discarded"});toast("Discarded");nextClip()};
   $("#copy").onclick=()=>{navigator.clipboard?.writeText(`${$("#cap").value}\n\n${$("#tags").value.split(/\s+/).filter(Boolean).map(t=>"#"+t.replace(/^#/,"")).join(" ")}`);toast("Caption copied")};
 }
-async function pollClip(){const all=await api("/api/clips");const c=all.find(x=>x.id===cur.id);cur=c;if(c.rendered===0){$("#studio .player").firstElementChild.outerHTML='<div class="empty">Rendering…</div>';setTimeout(pollClip,1500)}else renderStudio()}
-async function nextClip(){counts();const rv=await api("/api/clips?status=review");if(rv.length){cur=rv[0];curP=await api(`/api/projects/${cur.project_id}`);renderStudio()}else go("approved")}
+async function pollClip(){const p=await api(`/api/projects/${cur.project_id}`);const c=p.clips.find(x=>x.id===cur.id);cur={...c};if(c.render_status==="pending"&&view==="studio")setTimeout(pollClip,3000);else renderStudio()}
+async function nextClip(){counts();const rv=await api("/api/clips?status=review");if(rv.length){await openClip(rv[0].id)}else go("approved")}
 
 /* new project */
 let file=null;
-function openNew(){$("#mNew").classList.add("on");$("#newErr").textContent=""}
-function closeNew(){$("#mNew").classList.remove("on")}
+window.openNew=()=>{$("#mNew").classList.add("on");$("#newErr").textContent=""};
+window.closeNew=()=>$("#mNew").classList.remove("on");
 $("#mNew").onclick=e=>{if(e.target.id==="mNew")closeNew()};document.addEventListener("keydown",e=>{if(e.key==="Escape")closeNew()});
 const drop=$("#drop");drop.onclick=()=>$("#file").click();drop.onkeydown=e=>{if(e.key==="Enter"||e.key===" ")$("#file").click()};
 $("#file").onchange=e=>pick(e.target.files[0]);drop.ondragover=e=>{e.preventDefault();drop.classList.add("over")};drop.ondragleave=()=>drop.classList.remove("over");
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove("over");pick(e.dataTransfer.files[0])};
 function pick(f){if(!f)return;file=f;$("#fName").textContent=`${f.name} · ${(f.size/1e6).toFixed(1)} MB`;if(!$("#fTitle").value)$("#fTitle").value=f.name.replace(/\.[^.]+$/,"")}
-$("#go").onclick=()=>{
+const bar=p=>{$("#upProg").style.display="block";$("#upBar").style.width=p+"%"};
+async function uploadFile(f){
+  if(H.storage==="blob"){const b=await upload(f.name,f,{access:"public",handleUploadUrl:"/api/uploads/token",multipart:f.size>50e6,onUploadProgress:e=>bar(e.percentage)});return b.url}
+  return await new Promise((res,rej)=>{const fd=new FormData();fd.append("file",f);const x=new XMLHttpRequest();x.open("POST","/api/uploads/local");x.upload.onprogress=e=>e.lengthComputable&&bar(100*e.loaded/e.total);
+    x.onload=()=>x.status<300?res(JSON.parse(x.responseText).url):rej(new Error((JSON.parse(x.responseText||"{}").detail)||"Upload failed"));x.onerror=()=>rej(new Error("Server not reachable"));x.send(fd)});
+}
+$("#go").onclick=async()=>{
   $("#newErr").textContent="";if(!file){$("#newErr").textContent="Choose a video first.";return}
   if(!$("#fPerm").checked){$("#newErr").textContent="Confirm you have permission to clip this video.";return}
-  const fd=new FormData();fd.append("file",file);fd.append("title",$("#fTitle").value);fd.append("client",$("#fClient").value);fd.append("clips",$("#fClips").value);fd.append("min",$("#fMin").value);fd.append("max",$("#fMax").value);fd.append("audience",$("#fAud").value);fd.append("style",$("#fStyle").value);fd.append("permission","true");
-  const x=new XMLHttpRequest();x.open("POST","/api/projects");$("#upProg").style.display="block";$("#go").disabled=true;
-  x.upload.onprogress=e=>{if(e.lengthComputable)$("#upBar").style.width=(100*e.loaded/e.total)+"%"};
-  x.onload=()=>{$("#go").disabled=false;$("#upProg").style.display="none";if(x.status<300){closeNew();file=null;$("#fName").textContent="";toast("Uploaded · Gemini is on it");go("projects")}else{try{$("#newErr").textContent=JSON.parse(x.responseText).detail}catch(e){$("#newErr").textContent="Upload failed"}}};
-  x.onerror=()=>{$("#go").disabled=false;$("#newErr").textContent="Upload failed: server not reachable"};x.send(fd)};
+  $("#go").disabled=true;
+  try{const url=await uploadFile(file);$("#go").textContent="Reading the video…";
+    await api("/api/projects",json("POST",{source_url:url,title:$("#fTitle").value,client:$("#fClient").value,clips:+$("#fClips").value,min:+$("#fMin").value,max:+$("#fMax").value,audience:$("#fAud").value,style:$("#fStyle").value,permission:true}));
+    closeNew();file=null;$("#fName").textContent="";toast("Uploaded · Gemini is on it");go("projects")}
+  catch(e){$("#newErr").textContent=e.message}
+  finally{$("#go").disabled=false;$("#go").textContent="Upload and find clips";$("#upProg").style.display="none"}};
 
-health();load();setInterval(()=>{if(!document.hidden){health();counts()}},8000);
+/* auth */
+$("#loginForm").onsubmit=async e=>{e.preventDefault();$("#lErr").textContent="";try{await api("/api/login",json("POST",{password:$("#pw").value}));$("#mLogin").classList.remove("on");$("#pw").value="";boot()}catch(err){$("#lErr").textContent=err.message}};
+$("#logout").onclick=async()=>{await fetch("/api/logout",{method:"POST"});location.reload()};
+async function boot(){await health();try{await api("/api/me");$("#mLogin").classList.remove("on");load()}catch(e){}}
+boot();setInterval(()=>{if(!document.hidden){health();counts()}},15000);
 </script>
 </body>
 </html>

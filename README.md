@@ -1,47 +1,76 @@
 # Cutline — AI clipping studio
 
-Upload a long video (podcast, talk, class). Gemini transcribes it, picks the strongest
-self-contained moments, writes hooks and captions, and Cutline renders 9:16 clips with
-word-by-word captions. A person reviews, edits and approves before anything is posted.
+Upload a long video (podcast, talk, class). Gemini transcribes it, picks the strongest self-contained
+moments and writes hooks and captions; Cutline renders 9:16 clips with word-by-word captions. A person
+reviews, edits and approves every clip before it is posted.
 
-## Pipeline
+Runs entirely on Vercel's free tier: FastAPI on Vercel Functions, Vercel Queues for background jobs,
+Vercel Blob for video files, Neon Postgres for state.
 
-| Step | What happens | Tool |
-| --- | --- | --- |
-| Prepare | Mono 16 kHz audio, split into 10-minute chunks | ffmpeg |
-| Transcribe | Timestamped segments per chunk, structured JSON | Gemini (Files API + response schema) |
-| Find moments | 2× the clips you asked for, each with hook, caption, hashtags, 5 scores | Gemini |
-| Rank & check | Snap to sentence boundaries, length limits, drop overlaps, reject quotes not in the transcript | Python |
-| Render | Crop to 9:16, burn hook + karaoke captions (ASS) | ffmpeg + libass |
-| Review | Edit, re-render with another style or framing, approve or discard | Web app |
+## Architecture
 
-Weighted score = hook 30% + emotion 20% + clarity 20% + pacing 15% + trend fit 15%.
-
-## Run on your laptop (Windows)
-
-```powershell
-winget install Gyan.FFmpeg          # once, then reopen PowerShell
-cd cutline
-python -m pip install -r requirements.txt
-$env:GEMINI_API_KEY="your-key"
-python -m uvicorn server:app --port 8000
 ```
-Open http://localhost:8000 and upload a video.
-
-Command line only (no web app):
-```powershell
-python cutline_ai.py podcast.mp4 --clips 5 --min 20 --max 55 --style bold
+Browser ──(1) token──▶ FastAPI /api/uploads/token ──signs──▶ one-hour, one-file upload token
+   │
+   └──(2) video, direct──▶ Vercel Blob  (no 4.5 MB function body limit; up to 2 GB)
+   │
+   └──(3) POST /api/projects ──▶ FastAPI ── probes length with ffmpeg over HTTP, writes Postgres
+                                     │
+                                     ▼  Vercel Queues (at-least-once, retries, backoff, per-topic concurrency)
+             cutline-transcribe ×N chunks ──▶ cutline-moments ──▶ cutline-render ×M clips
+             ffmpeg seeks the Blob URL,      Gemini picks          ffmpeg cuts 9:16 + captions,
+             Gemini transcribes 10 min       moments; code ranks   uploads the MP4 to Blob
+             of audio                        and checks them
+                                     │
+                                     ▼
+                              Postgres (Neon): projects · chunks · segments · clips · events
 ```
 
-## Files
+Design choices
 
-- `cutline_ai.py` — the AI pipeline (usable on its own or imported)
-- `server.py` — FastAPI API, SQLite, background worker
-- `static/index.html` — the web app
-- `Dockerfile` — for hosting on Render, Railway or Fly.io (needs ffmpeg and a persistent disk)
+| Concern | How it is handled |
+| --- | --- |
+| Function time limit (300 s on Hobby) | Work is split into small jobs: one per 10-minute audio chunk, one per clip. No job processes the whole video. |
+| Large uploads | Browser uploads straight to Blob with a server-signed client token (same format as `@vercel/blob`). |
+| Duplicate deliveries | Every job is idempotent: chunk status, `UNIQUE(project_id, key)` on clips, `render_version` on re-renders, idempotency keys on every send. |
+| Failures | Exponential backoff (20 s → 5 min), 4 attempts, then the chunk / clip / project is marked failed with the reason, visible in the UI. |
+| Fan-in | When the last chunk finishes, a single `moments` job is queued (idempotency key per project run). Renders finish the project when none are pending. |
+| Hallucinations | Each clip must quote a sentence that is actually in its time range of the transcript, or it is rejected. Clips snap to sentence boundaries, overlaps are dropped. |
+| Gemini rate limits | `max_concurrency=2` on Gemini topics, retries with backoff. |
+| SSRF | The API only accepts source URLs from this project's own Blob store under `uploads/`. |
+| Auth | One workspace password, HMAC-signed HttpOnly session cookie, 10 failed logins per IP per 15 min. |
+| ffmpeg on serverless | Static ffmpeg from `imageio-ffmpeg`; captions use a bundled font (serverless has no system fonts). |
+| Observability | Structured JSON log lines (Vercel runtime logs) and an `events` table shown in the app. |
+| Quality gates | GitHub Actions runs ruff and pytest (unit + full pipeline against Postgres and real ffmpeg) on every push. |
+
+## Configure on Vercel
+
+1. Import this repo (framework preset: FastAPI is detected from `pyproject.toml`).
+2. Storage → create a **Blob** store and connect it (sets `BLOB_READ_WRITE_TOKEN`).
+3. Storage → connect a **Neon Postgres** database (sets `DATABASE_URL` / `POSTGRES_URL`).
+4. Settings → Environment Variables:
+   - `GEMINI_API_KEY` — your Gemini key
+   - `CUTLINE_PASSWORD` — the workspace password
+   - optional: `SESSION_SECRET` (defaults to the password), `CUTLINE_MODEL`, `CUTLINE_MAX_MINUTES` (45)
+5. Redeploy. The sidebar shows green dots when database, Gemini and Blob are connected.
+
+Vercel Queues needs no setup: `[[tool.vercel.subscribers]]` in `pyproject.toml` points at `worker.py`,
+and Vercel builds the queue consumers from its `@subscribe` functions.
+
+## Run locally
+
+```bash
+pip install -e ".[dev]"
+export DATABASE_URL=postgresql://...   GEMINI_API_KEY=...   CUTLINE_PASSWORD=...
+uvicorn app.main:app --reload
+```
+Without `BLOB_READ_WRITE_TOKEN` files are stored in `./data`, and jobs run in a local thread pool with the
+same retry policy. Command line only: `python cutline_ai.py podcast.mp4 --clips 5`.
+
+Tests: `pytest` (needs Postgres; Gemini is faked, ffmpeg is real).
 
 ## Not built yet
 
 - Auto-posting: Instagram Graph API and YouTube Data API need app review and business accounts
-- Face-tracked reframing (framing is a manual left/right slider for now)
-- Accounts, multiple users, cloud storage
+- Face-tracked reframing (framing is a manual left/right slider)
+- Multiple users and roles; private Blob storage with signed playback URLs

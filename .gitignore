@@ -2,5 +2,7 @@ __pycache__/
 *.pyc
 data/
 out/
-.env
+.env*
+.vercel
 *.mp4
+*.egg-info/
