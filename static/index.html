@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cutline · AI clipping studio</title>
+<style>
+:root{color-scheme:dark;--bg:#09090b;--side:#0c0c0f;--panel:#111114;--panel2:#16161a;--line:#222228;--line2:#2e2e35;--ink:#fafafa;--mute:#a1a1aa;--dim:#71717a;--acc:#8b5cf6;--acc2:#a78bfa;--hot:#f43f5e;--ok:#22c55e;--warn:#f5a524;--info:#38bdf8}
+*{box-sizing:border-box;min-width:0}html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2,h3{margin:0;font-weight:600;letter-spacing:-.02em;line-height:1.2}h1{font-size:22px}h2{font-size:15px}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+button,select,input,textarea{font:500 13.5px Inter,system-ui,sans-serif;color:var(--ink)}
+button{background:var(--panel2);border:1px solid var(--line2);border-radius:8px;min-height:34px;padding:0 12px;cursor:pointer}
+button:hover{border-color:#44444c;background:#1c1c21}button:disabled{opacity:.5;cursor:not-allowed}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff}.pri:hover{background:#7c4ff0}
+.okb{background:rgba(34,197,94,.14);border-color:rgba(34,197,94,.4);color:#4ade80}
+.badb{background:rgba(244,63,94,.1);border-color:rgba(244,63,94,.35);color:#fb7185}
+select,input,textarea{background:var(--panel2);border:1px solid var(--line2);border-radius:8px;min-height:34px;padding:0 10px;width:100%}
+textarea{padding:8px 10px;min-height:76px;resize:vertical}
+input[type=checkbox]{width:auto;min-height:0;accent-color:var(--acc)}
+label{display:block;font-size:12px;color:var(--mute);margin:0 0 5px}
+.app{display:grid;grid-template-columns:220px 1fr;min-height:100vh}
+aside{background:var(--side);border-right:1px solid var(--line);padding:16px 12px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:2px}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 18px;font-weight:650;font-size:16px}
+.logo{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,#8b5cf6,#f43f5e)}
+.nav{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;color:var(--mute);border:0;background:none;width:100%;text-align:left}
+.nav:hover{background:var(--panel2);color:var(--ink)}.nav.on{background:var(--panel2);color:var(--ink);box-shadow:inset 2px 0 0 var(--acc)}
+.nav .ct{margin-left:auto;font:500 11px ui-monospace,monospace;background:var(--line);padding:1px 7px;border-radius:999px}
+.health{margin-top:auto;font-size:12px;color:var(--mute);padding:10px;border:1px solid var(--line);border-radius:10px;display:grid;gap:4px}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:var(--dim)}.dot.ok{background:var(--ok)}.dot.bad{background:var(--hot)}
+main{padding:24px 28px 70px;max-width:1280px;width:100%}
+.top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:18px;flex-wrap:wrap}
+.sub{color:var(--mute);font-size:13px}.dim{color:var(--dim)}
+.p{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.g{display:grid;gap:12px}.k4{grid-template-columns:repeat(4,1fr)}.c2{grid-template-columns:1fr 1fr}
+.kpi .l{font-size:12.5px;color:var(--mute)}.kpi .v{font:600 28px/1.1 Inter,sans-serif;letter-spacing:-.03em;margin:8px 0 4px}.kpi .h{font-size:12px;color:var(--dim)}
+.badge{display:inline-flex;align-items:center;gap:5px;font:500 11.5px Inter,sans-serif;padding:2px 8px;border-radius:999px;border:1px solid var(--line2);color:var(--mute);white-space:nowrap}
+.b-ok{color:var(--ok);border-color:rgba(34,197,94,.3);background:rgba(34,197,94,.08)}.b-warn{color:var(--warn);border-color:rgba(245,165,36,.3);background:rgba(245,165,36,.08)}
+.b-hot{color:#fb7185;border-color:rgba(244,63,94,.3);background:rgba(244,63,94,.08)}.b-acc{color:var(--acc2);border-color:rgba(139,92,246,.35);background:rgba(139,92,246,.1)}
+table{width:100%;border-collapse:collapse}th{font:500 11.5px Inter,sans-serif;color:var(--dim);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row{cursor:pointer}tr.row:hover td{background:var(--panel2)}
+.pipe{display:flex;gap:5px;flex-wrap:wrap}.st{font-size:11.5px;padding:2px 8px;border-radius:6px;background:var(--line);color:var(--dim)}
+.st.done{background:rgba(34,197,94,.12);color:#4ade80}.st.run{background:rgba(139,92,246,.2);color:var(--acc2);animation:blink 1.2s infinite}
+@keyframes blink{50%{opacity:.55}}
+.clips{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
+.card{cursor:pointer}.card video,.card .ph{width:100%;aspect-ratio:9/16;border-radius:10px;background:#000;display:block;object-fit:cover;border:1px solid var(--line)}
+.card:hover video{outline:2px solid var(--acc)}.card .t{font-size:13px;margin-top:6px;line-height:1.3}.card .m{display:flex;justify-content:space-between;font-size:11.5px;color:var(--dim);margin-top:2px}
+.studio{display:grid;grid-template-columns:320px 1fr 290px;gap:14px}
+.player video{width:100%;aspect-ratio:9/16;border-radius:16px;background:#000;display:block}
+.score{display:grid;grid-template-columns:90px 1fr 30px;gap:8px;align-items:center;font-size:12.5px;margin:7px 0}
+.score .t{height:7px;border-radius:4px;background:var(--line);overflow:hidden}.score .t span{display:block;height:100%;background:var(--acc)}
+.trans{max-height:300px;overflow:auto;font-size:13px;line-height:1.75;color:var(--mute)}.trans mark{background:rgba(139,92,246,.22);color:var(--ink)}
+.trans .ts{font:11px ui-monospace,monospace;color:var(--dim);margin-right:6px}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:12px}.form .full{grid-column:1/-1}
+.drop{border:1.5px dashed var(--line2);border-radius:12px;padding:28px;text-align:center;cursor:pointer;background:var(--panel2)}
+.drop.over{border-color:var(--acc)}
+.view{display:none}.view.on{display:block}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;place-items:center;z-index:50;padding:20px}.modal.on{display:grid}
+.mbox{background:var(--panel);border:1px solid var(--line2);border-radius:14px;width:min(620px,100%);max-height:92vh;overflow:auto;padding:20px}
+.prog{height:6px;border-radius:4px;background:var(--line);overflow:hidden}.prog span{display:block;height:100%;background:linear-gradient(90deg,var(--acc),var(--hot));transition:width .3s}
+.toast{position:fixed;bottom:20px;right:20px;background:var(--panel2);border:1px solid var(--line2);border-radius:10px;padding:10px 14px;font-size:13px;z-index:60;transform:translateY(120px);transition:transform .3s;max-width:380px}.toast.on{transform:none}
+.empty{padding:36px;text-align:center;color:var(--dim)}
+.err{color:#fb7185;font-size:13px;margin-top:8px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+@media(max-width:1050px){.studio{grid-template-columns:1fr 1fr}.studio>:last-child{grid-column:1/-1}}
+@media(max-width:820px){.app{grid-template-columns:1fr}aside{position:static;height:auto;flex-direction:row;flex-wrap:wrap}.health{display:none}.k4{grid-template-columns:1fr 1fr}.c2,.studio,.form{grid-template-columns:1fr}main{padding:16px}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside>
+  <div class="brand"><div class="logo"></div>Cutline</div>
+  <button class="nav on" data-v="overview">Overview</button>
+  <button class="nav" data-v="projects">Projects <span class="ct" id="ctP">0</span></button>
+  <button class="nav" data-v="review">Review queue <span class="ct" id="ctR">0</span></button>
+  <button class="nav" data-v="approved">Ready to post <span class="ct" id="ctA">0</span></button>
+  <div class="health" id="health">Checking server…</div>
+</aside>
+<main>
+<section class="view on" id="v-overview">
+  <div class="top"><div><h1>Overview</h1><div class="sub">Real numbers from your projects</div></div><button class="pri" onclick="openNew()">+ New project</button></div>
+  <div class="g k4" id="kpis"></div>
+  <div class="g c2" style="margin-top:12px">
+    <div class="p"><div class="top" style="margin-bottom:10px"><h2>Latest clips</h2><button onclick="go('review')">Review →</button></div><div class="clips" id="latest"></div></div>
+    <div class="p"><h2 style="margin-bottom:10px">Clip types Gemini picks</h2><div id="types"></div>
+      <h2 style="margin:18px 0 8px">How it works</h2><ol class="sub" style="margin:0;padding-left:18px;line-height:1.9"><li>Audio is extracted and split into 10-minute chunks</li><li>Gemini transcribes each chunk with timestamps</li><li>Gemini picks the strongest self-contained moments and writes hooks and captions</li><li>Code snaps clips to sentences, drops overlaps and rejects quotes not in the transcript</li><li>ffmpeg renders 9:16 clips with word-by-word captions</li><li>You review, edit and approve</li></ol></div>
+  </div>
+</section>
+
+<section class="view" id="v-projects">
+  <div class="top"><div><h1>Projects</h1><div class="sub">Each upload runs through the pipeline in the background.</div></div><button class="pri" onclick="openNew()">+ New project</button></div>
+  <div class="p" style="padding:6px 8px"><table><thead><tr><th>Video</th><th>Client</th><th>Length</th><th>Pipeline</th><th>Clips</th><th></th></tr></thead><tbody id="tProj"></tbody></table></div>
+</section>
+
+<section class="view" id="v-review">
+  <div class="top"><div><h1>Review queue</h1><div class="sub">Nothing is posted until you approve it. Sorted by score.</div></div></div>
+  <div class="p"><div class="clips" id="revClips"></div></div>
+</section>
+
+<section class="view" id="v-approved">
+  <div class="top"><div><h1>Ready to post</h1><div class="sub">Approved clips with their captions. Download and post, or connect a platform API later.</div></div></div>
+  <div class="p"><div class="clips" id="appClips"></div></div>
+</section>
+
+<section class="view" id="v-studio">
+  <div class="top"><div><button onclick="history.length>1?go(back):go('review')">← Back</button></div><div id="stStatus"></div></div>
+  <div id="studio"></div>
+</section>
+</main>
+</div>
+
+<div class="modal" id="mNew" role="dialog" aria-modal="true" aria-labelledby="mT"><div class="mbox">
+  <div class="top" style="margin-bottom:14px"><h2 id="mT">New project</h2><button onclick="closeNew()" aria-label="Close">✕</button></div>
+  <div class="drop" id="drop" tabindex="0" role="button">Drop a video here or click to choose<div class="sub" id="fName" style="margin-top:6px">MP4, MOV or MKV · podcasts and talks work best</div></div>
+  <input type="file" id="file" accept="video/*" hidden>
+  <div class="form" style="margin-top:14px">
+    <div><label for="fTitle">Title</label><input id="fTitle" placeholder="Ep 47 · Why middle-class India stays broke"></div>
+    <div><label for="fClient">Client</label><input id="fClient" value="Own channel"></div>
+    <div><label for="fClips">Clips</label><select id="fClips"><option>3</option><option selected>5</option><option>8</option></select></div>
+    <div><label for="fStyle">Caption style</label><select id="fStyle"><option value="bold">Bold pop (yellow)</option><option value="clean">Clean violet</option><option value="neon">Neon cyan</option></select></div>
+    <div><label for="fMin">Min seconds</label><input id="fMin" type="number" value="20" min="10" max="90"></div>
+    <div><label for="fMax">Max seconds</label><input id="fMax" type="number" value="60" min="15" max="120"></div>
+    <div class="full"><label for="fAud">Audience</label><input id="fAud" value="Indian viewers watching on their phones"></div>
+    <div class="full"><label style="display:flex;gap:8px;align-items:center;color:var(--ink);margin:0"><input type="checkbox" id="fPerm"> I own this video or have the creator's permission to clip it</label></div>
+    <div class="full"><button class="pri" style="width:100%" id="go">Upload and find clips</button><div class="prog" style="margin-top:10px;display:none" id="upProg"><span id="upBar" style="width:0"></span></div><div class="err" id="newErr"></div></div>
+  </div>
+</div></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const mmss=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,"0")}`;
+const STAGES=["Prepare","Transcribe","Find moments","Rank & check","Render","Ready"];
+let view="overview",back="review",pollT,toastT;
+function toast(m){$("#toast").innerHTML=m;$("#toast").classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>$("#toast").classList.remove("on"),2800)}
+async function api(p,o={}){const r=await fetch(p,o);let j=null;try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j&&j.detail?(typeof j.detail==="string"?j.detail:JSON.stringify(j.detail)):`HTTP ${r.status}`);return j}
+const json=(m,b)=>({method:m,headers:{"content-type":"application/json"},body:JSON.stringify(b)});
+function go(v){if(v!=="studio")back=v;view=v;$$(".view").forEach(e=>e.classList.toggle("on",e.id==="v-"+v));$$(".nav").forEach(b=>b.classList.toggle("on",b.dataset.v===v));load();scrollTo(0,0)}
+$$(".nav").forEach(b=>b.onclick=()=>go(b.dataset.v));
+const vsrc=c=>`/media/${c.project_id}/${c.key}.mp4?v=${Math.round(c.updated||0)}`;
+const badge=s=>s==="approved"?'<span class="badge b-ok">Approved</span>':s==="discarded"?'<span class="badge b-hot">Discarded</span>':'<span class="badge b-warn">Needs review</span>';
+const card=c=>`<div class="card" onclick="openClip(${c.id})">${c.rendered===1?`<video src="${vsrc(c)}#t=1" muted preload="metadata" playsinline onmouseenter="this.play()" onmouseleave="this.pause()"></video>`:'<div class="ph"></div>'}<div class="t">${esc(c.hook)}</div><div class="m"><span>${esc(c.project||"")}</span><span class="mono">${c.score} · ${Math.round(c.duration)}s</span></div></div>`;
+
+async function health(){try{const h=await api("/api/health");$("#health").innerHTML=`<span><span class="dot ${h.gemini_key?"ok":"bad"}"></span>Gemini key</span><span><span class="dot ${h.ffmpeg?"ok":"bad"}"></span>ffmpeg</span><span class="dim mono" style="font-size:11px">${esc(h.model)}${h.queue?` · ${h.queue} in queue`:""}</span>`}catch(e){$("#health").innerHTML='<span><span class="dot bad"></span>Server offline</span>'}}
+async function counts(){try{const s=await api("/api/stats");$("#ctP").textContent=s.projects.n;$("#ctR").textContent=s.clips.review||0;$("#ctA").textContent=s.clips.approved||0;return s}catch(e){}}
+
+async function load(){
+  const s=await counts();
+  if(view==="overview"&&s){
+    $("#kpis").innerHTML=[["Projects",s.projects.n,`${s.projects.busy||0} processing · ${s.projects.failed||0} failed`],["Video processed",mmss(s.projects.minutes),"minutes:seconds of source"],["Clips found",s.clips.n,`${s.clips.review||0} to review · ${s.clips.approved||0} approved`],["Average score",Math.round(s.clips.avg_score)||"–","weighted hook, pacing, emotion, trend, clarity"]].map(([l,v,h])=>`<div class="p kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="h">${h}</div></div>`).join("");
+    const cl=await api("/api/clips");$("#latest").innerHTML=cl.length?cl.slice(0,6).map(card).join(""):'<div class="empty">No clips yet. Upload your first video.</div>';
+    const mx=Math.max(1,...s.types.map(t=>t.n));$("#types").innerHTML=s.types.length?s.types.map(t=>`<div class="score"><span>${esc(t.type)}</span><div class="t"><span style="width:${100*t.n/mx}%"></span></div><span class="mono">${t.n}</span></div>`).join(""):'<div class="sub">Appears after your first project.</div>';
+  }
+  if(view==="projects"){
+    const ps=await api("/api/projects");
+    $("#tProj").innerHTML=ps.length?ps.map(p=>`<tr class="row" onclick="${p.status==="ready"?"go('review')":""}"><td><b>${esc(p.title)}</b><div class="sub" style="font-size:12px">${esc(p.message||"")}${p.error?` · <span style="color:#fb7185">${esc(p.error)}</span>`:""}</div></td><td>${esc(p.client)}</td><td class="mono">${p.duration?mmss(p.duration):"–"}</td>
+      <td><div class="pipe">${STAGES.map((t,i)=>`<span class="st ${p.status==="ready"||i<p.stage?"done":i===p.stage&&p.status==="running"?"run":""}">${t}</span>`).join("")}</div></td><td class="mono">${p.n_clips||"–"}</td>
+      <td>${p.status==="ready"?'<span class="badge b-ok">Ready</span>':p.status==="failed"?`<button onclick="event.stopPropagation();retry(${p.id})">Retry</button>`:'<span class="badge b-acc">'+(p.status==="queued"?"Queued":"Running")+'</span>'}</td></tr>`).join(""):'<tr><td colspan="6" class="empty">No projects yet.</td></tr>';
+    clearTimeout(pollT);if(ps.some(p=>p.status==="running"||p.status==="queued"))pollT=setTimeout(()=>view==="projects"&&load(),2000);
+  }
+  if(view==="review"){const cl=await api("/api/clips?status=review");$("#revClips").innerHTML=cl.length?cl.map(card).join(""):'<div class="empty">All caught up.</div>'}
+  if(view==="approved"){const cl=await api("/api/clips?status=approved");$("#appClips").innerHTML=cl.length?cl.map(c=>card(c)).join(""):'<div class="empty">Approve clips in the review queue.</div>'}
+}
+async function retry(id){await api(`/api/projects/${id}/retry`,{method:"POST"});toast("Queued again");load()}
+
+/* studio */
+let cur=null,curP=null;
+async function openClip(id){
+  const all=await api("/api/clips");cur=all.find(c=>c.id===id);curP=await api(`/api/projects/${cur.project_id}`);go("studio");renderStudio()}
+async function renderStudio(){
+  const c=cur;let tr=[];try{tr=(await (await fetch(`/api/projects/${c.project_id}/transcript`)).json()).transcript||[]}catch(e){}
+  $("#stStatus").innerHTML=badge(c.status);
+  const sc=c.scores||{};
+  $("#studio").innerHTML=`<div class="studio">
+   <div class="p player">${c.rendered===1?`<video id="vid" src="${vsrc(c)}" controls playsinline></video>`:c.rendered===0?'<div class="empty">Rendering…</div>':'<div class="empty">Render failed</div>'}
+     <div style="display:flex;gap:8px;margin-top:10px"><select id="style" aria-label="Caption style"><option value="bold">Bold pop</option><option value="clean">Clean violet</option><option value="neon">Neon cyan</option></select><button id="rr" style="white-space:nowrap">Re-render</button></div>
+     <label style="margin-top:10px" for="crop">Framing (left ↔ right)</label><input type="range" id="crop" min="0" max="1" step="0.05" value="${c.crop_x??.5}" style="padding:0;border:0;background:none;accent-color:var(--acc)">
+     <a class="sub" href="${vsrc(c)}" download="${esc(c.key)}.mp4" style="display:block;margin-top:8px">⬇ Download MP4</a></div>
+   <div class="g" style="align-content:start">
+     <div class="p"><h2 style="margin-bottom:4px">${esc(c.title)}</h2><div class="sub">${esc(curP.title)} · ${mmss(c.start)}–${mmss(c.end)} · ${Math.round(c.duration)}s · ${esc(c.type)}</div>
+       <p style="margin:10px 0 0;color:var(--mute)">Why: ${esc(c.why)}</p><p class="sub" style="margin:6px 0 0">Anchor quote (checked against transcript): “${esc(c.quote)}”</p></div>
+     <div class="p"><div class="form"><div class="full"><label for="hook">On-screen hook</label><input id="hook" value="${esc(c.hook)}"></div>
+       <div class="full"><label for="cap">Caption</label><textarea id="cap">${esc(c.caption)}</textarea></div>
+       <div class="full"><label for="tags">Hashtags (space separated)</label><input id="tags" value="${esc((c.hashtags||[]).join(" "))}"></div>
+       <div class="full" style="display:flex;gap:8px;flex-wrap:wrap"><button id="save">Save text</button><button class="okb" id="ok">Approve</button><button class="badb" id="no">Discard</button><button id="copy">Copy caption</button></div></div>
+       <div class="sub" style="margin-top:8px">Changing the hook needs a re-render to update the video.</div></div>
+     <div class="p"><h2 style="margin-bottom:8px">Transcript</h2><div class="trans" id="trans">${tr.length?tr.filter(s=>s.end>c.start-20&&s.start<c.end+20).map(s=>{const inn=s.end>c.start&&s.start<c.end;return `<div><span class="ts">${mmss(s.start)}</span>${inn?`<mark>${esc(s.text)}</mark>`:esc(s.text)}</div>`}).join(""):'<span class="dim">Transcript unavailable</span>'}</div></div>
+   </div>
+   <div class="p"><div class="top" style="margin-bottom:8px"><h2>Score</h2><b class="mono" style="font-size:22px;color:var(--acc2)">${c.score}</b></div>
+     ${Object.entries(sc).map(([k,v])=>`<div class="score"><span>${k.replace("_"," ")}</span><div class="t"><span style="width:${v}%"></span></div><span class="mono">${v}</span></div>`).join("")}
+     <div class="sub" style="margin-top:10px">Weights: hook 30%, emotion 20%, clarity 20%, pacing 15%, trend fit 15%.</div></div>
+  </div>`;
+  $("#style").value=c.style||"bold";
+  $("#rr").onclick=async()=>{await api(`/api/clips/${c.id}/render`,json("POST",{style:$("#style").value,crop_x:+$("#crop").value}));toast("Re-rendering…");pollClip()};
+  const patch=async b=>{cur=await api(`/api/clips/${c.id}`,json("PATCH",b));cur.project=curP.title};
+  $("#save").onclick=async()=>{await patch({hook:$("#hook").value,caption:$("#cap").value,hashtags:$("#tags").value.split(/\s+/).filter(Boolean).map(t=>t.replace(/^#/,""))});toast("Saved");counts()};
+  $("#ok").onclick=async()=>{await patch({status:"approved",hook:$("#hook").value,caption:$("#cap").value});toast("Approved · in Ready to post");nextClip()};
+  $("#no").onclick=async()=>{await patch({status:"discarded"});toast("Discarded");nextClip()};
+  $("#copy").onclick=()=>{navigator.clipboard?.writeText(`${$("#cap").value}\n\n${$("#tags").value.split(/\s+/).filter(Boolean).map(t=>"#"+t.replace(/^#/,"")).join(" ")}`);toast("Caption copied")};
+}
+async function pollClip(){const all=await api("/api/clips");const c=all.find(x=>x.id===cur.id);cur=c;if(c.rendered===0){$("#studio .player").firstElementChild.outerHTML='<div class="empty">Rendering…</div>';setTimeout(pollClip,1500)}else renderStudio()}
+async function nextClip(){counts();const rv=await api("/api/clips?status=review");if(rv.length){cur=rv[0];curP=await api(`/api/projects/${cur.project_id}`);renderStudio()}else go("approved")}
+
+/* new project */
+let file=null;
+function openNew(){$("#mNew").classList.add("on");$("#newErr").textContent=""}
+function closeNew(){$("#mNew").classList.remove("on")}
+$("#mNew").onclick=e=>{if(e.target.id==="mNew")closeNew()};document.addEventListener("keydown",e=>{if(e.key==="Escape")closeNew()});
+const drop=$("#drop");drop.onclick=()=>$("#file").click();drop.onkeydown=e=>{if(e.key==="Enter"||e.key===" ")$("#file").click()};
+$("#file").onchange=e=>pick(e.target.files[0]);drop.ondragover=e=>{e.preventDefault();drop.classList.add("over")};drop.ondragleave=()=>drop.classList.remove("over");
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove("over");pick(e.dataTransfer.files[0])};
+function pick(f){if(!f)return;file=f;$("#fName").textContent=`${f.name} · ${(f.size/1e6).toFixed(1)} MB`;if(!$("#fTitle").value)$("#fTitle").value=f.name.replace(/\.[^.]+$/,"")}
+$("#go").onclick=()=>{
+  $("#newErr").textContent="";if(!file){$("#newErr").textContent="Choose a video first.";return}
+  if(!$("#fPerm").checked){$("#newErr").textContent="Confirm you have permission to clip this video.";return}
+  const fd=new FormData();fd.append("file",file);fd.append("title",$("#fTitle").value);fd.append("client",$("#fClient").value);fd.append("clips",$("#fClips").value);fd.append("min",$("#fMin").value);fd.append("max",$("#fMax").value);fd.append("audience",$("#fAud").value);fd.append("style",$("#fStyle").value);fd.append("permission","true");
+  const x=new XMLHttpRequest();x.open("POST","/api/projects");$("#upProg").style.display="block";$("#go").disabled=true;
+  x.upload.onprogress=e=>{if(e.lengthComputable)$("#upBar").style.width=(100*e.loaded/e.total)+"%"};
+  x.onload=()=>{$("#go").disabled=false;$("#upProg").style.display="none";if(x.status<300){closeNew();file=null;$("#fName").textContent="";toast("Uploaded · Gemini is on it");go("projects")}else{try{$("#newErr").textContent=JSON.parse(x.responseText).detail}catch(e){$("#newErr").textContent="Upload failed"}}};
+  x.onerror=()=>{$("#go").disabled=false;$("#newErr").textContent="Upload failed: server not reachable"};x.send(fd)};
+
+health();load();setInterval(()=>{if(!document.hidden){health();counts()}},8000);
+</script>
+</body>
+</html>
