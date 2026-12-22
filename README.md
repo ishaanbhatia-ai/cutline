@@ -74,3 +74,14 @@ Tests: `pytest` (needs Postgres; Gemini is faked, ffmpeg is real).
 - Auto-posting: Instagram Graph API and YouTube Data API need app review and business accounts
 - Face-tracked reframing (framing is a manual left/right slider)
 - Multiple users and roles; private Blob storage with signed playback URLs
+
+## Calendar, campaigns, analytics, YouTube
+
+| Feature | How it works |
+|---|---|
+| Calendar | `posts` table: one row per clip per platform. Auto-fill spreads approved clips (best score first) over chosen local times. Due posts surface in the sidebar. |
+| Campaigns | `clients` and `campaigns` (rate per 1k views, optional budget cap). Earnings = views on posted clips / 1000 x rate, capped at budget, computed in SQL. |
+| Analytics | Every views update is snapshotted in `post_views`; daily growth = snapshot deltas. Platform and clip-type performance, score-vs-views correlation, 30-day forecast with stated assumptions. |
+| YouTube views | Daily Vercel Cron (`/api/cron/daily`, 09:00 IST) calls `videos.list` for posted Shorts. Needs `YOUTUBE_API_KEY` (or a connected channel). |
+| YouTube auto-upload | OAuth (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, redirect `https://<app>/api/accounts/youtube/callback`), refresh token Fernet-encrypted at rest, resumable upload via the `cutline-publish` queue. YouTube locks uploads from unaudited API projects as private; set `YOUTUBE_AUDITED=1` after Google approves the compliance audit and uploads use `publishAt`. |
+| Cron auth | Set `CRON_SECRET` in Vercel; Vercel sends it as a bearer token. |

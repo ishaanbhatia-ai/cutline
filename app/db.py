@@ -114,6 +114,18 @@ CREATE TABLE IF NOT EXISTS post_views (               -- one row per views updat
   views   BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS post_views_post ON post_views(post_id, at);
+CREATE TABLE IF NOT EXISTS accounts (                 -- connected platform accounts (one per platform)
+  platform      TEXT PRIMARY KEY,
+  channel_id    TEXT NOT NULL,
+  channel_title TEXT,
+  refresh_token TEXT NOT NULL,                        -- Fernet-encrypted
+  scopes        TEXT,
+  error         TEXT,
+  connected_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS auto BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS external_id TEXT;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS publish_error TEXT;
 CREATE TABLE IF NOT EXISTS login_attempts (
   ip TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), ok BOOLEAN NOT NULL
 );

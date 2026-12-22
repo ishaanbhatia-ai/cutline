@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from .config import settings
 
-TOPICS = {"transcribe": "cutline-transcribe", "moments": "cutline-moments", "render": "cutline-render"}
+TOPICS = {"transcribe": "cutline-transcribe", "moments": "cutline-moments", "render": "cutline-render", "publish": "cutline-publish"}
 
 _local = ThreadPoolExecutor(max_workers=3, thread_name_prefix="cutline-job")
 _inline = False  # tests flip this to run jobs synchronously

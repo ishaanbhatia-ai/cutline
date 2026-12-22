@@ -94,6 +94,7 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
   <button class="nav" data-v="campaigns">Campaigns <span class="ct" id="ctC">0</span></button>
   <button class="nav" data-v="analytics">Analytics</button>
   <button class="nav" data-v="calendar">Calendar <span class="ct" id="ctD">0</span></button>
+  <button class="nav" data-v="accounts">Accounts</button>
   <div class="health" id="health">Checking server…</div><button class="nav" id="logout" style="margin-top:6px;font-size:12px">Sign out</button>
 </aside>
 <main>
@@ -146,6 +147,16 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
     <div class="p"><h2>Next 30 days forecast</h2><div id="anFc"></div></div>
   </div>
   <div class="p" style="margin-top:12px"><h2 style="margin-bottom:8px">Top posts</h2><table><thead><tr><th>Clip</th><th>Platform</th><th>Type</th><th>Score</th><th>Views</th><th>Earned</th></tr></thead><tbody id="anTop"></tbody></table></div>
+</section>
+
+<section class="view" id="v-accounts">
+  <div class="top"><div><h1>Accounts</h1><div class="sub">Connect platforms so Cutline can post for you and pull view counts on its own.</div></div></div>
+  <div class="g c2" id="accCards"></div>
+  <div class="p" style="margin-top:12px"><h2 style="margin-bottom:8px">How the automatic parts work</h2><ol class="sub" style="margin:0;padding-left:18px;line-height:1.9">
+    <li>Every morning at 9:00 IST Cutline refreshes YouTube view counts for your posted Shorts, so Analytics and campaign earnings update without typing.</li>
+    <li>With your channel connected, ticking "Upload automatically" when you schedule a YouTube post uploads it straight away, and YouTube publishes it at the scheduled time.</li>
+    <li>YouTube keeps API uploads private until the app passes Google's free API compliance audit. After approval, set YOUTUBE_AUDITED=1 in Vercel and uploads go public on schedule.</li>
+    <li>Instagram needs a Meta developer app with content publishing approved. Until then, Instagram posts stay on the calendar for you to post by hand.</li></ol></div>
 </section>
 
 <section class="view" id="v-calendar">
@@ -247,6 +258,7 @@ async function load(){
   if(view==="calendar")await loadCal();
   if(view==="campaigns")await loadCamps();
   if(view==="analytics")await loadAn();
+  if(view==="accounts")await loadAcc();
   if(view==="approved"){const cl=await api("/api/clips?status=approved");$("#appClips").innerHTML=cl.length?cl.map(card).join(""):'<div class="empty">Approve clips in the review queue.</div>'}
 }
 window.retry=async id=>{try{await api(`/api/projects/${id}/retry`,{method:"POST"});toast("Started again");load()}catch(e){toast(esc(e.message))}};
@@ -386,6 +398,26 @@ async function loadAn(){
 }
 $("#anDays").onchange=()=>loadAn();
 
+/* accounts */
+let ACC=null;
+async function loadAcc(){
+  ACC=await api("/api/accounts");const y=ACC.youtube;
+  const step=(ok,t)=>`<div style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><span class="dot ${ok?"ok":""}" style="margin-top:7px"></span><span>${t}</span></div>`;
+  $("#accCards").innerHTML=`<div class="p"><div class="top" style="margin-bottom:10px"><h2>YouTube Shorts</h2>${y.connected?'<span class="badge b-ok">Connected</span>':'<span class="badge">Not connected</span>'}</div>
+     ${y.connected?`<div style="margin-bottom:10px"><b>${esc(y.channel)}</b><div class="sub">since ${new Date(y.connected_at).toLocaleDateString([], {dateStyle:"medium"})}</div>${y.error?`<div class="err">${esc(y.error)}</div>`:""}</div>`:""}
+     ${step(y.api_key||y.connected,"View counts: "+(y.api_key||y.connected?"on, updated daily":"add YOUTUBE_API_KEY in Vercel"))}
+     ${step(y.oauth_ready,"Sign-in with Google: "+(y.oauth_ready?"set up":"add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Vercel"))}
+     ${step(y.connected,"Channel: "+(y.connected?"connected, auto-upload available":"not connected"))}
+     ${step(y.audited,"Public uploads: "+(y.audited?"audit approved, uploads publish on schedule":"waiting for Google's API audit, uploads stay private"))}
+     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+       ${y.connected?'<button class="badb" id="ytOff">Disconnect</button>':y.oauth_ready?'<a href="/api/accounts/youtube/connect"><button class="pri" type="button">Connect YouTube channel</button></a>':""}
+       ${y.api_key||y.connected?'<button id="ytViews">Refresh views now</button>':""}</div><div class="err" id="accErr"></div></div>
+   <div class="p"><div class="top" style="margin-bottom:10px"><h2>Instagram Reels</h2><span class="badge">Not available yet</span></div>
+     <div class="sub">${esc(ACC.instagram.note)} Schedule Instagram posts on the calendar, post them yourself, then paste the link and views back.</div></div>`;
+  if($("#ytOff"))$("#ytOff").onclick=async()=>{if(!confirm("Disconnect YouTube? Scheduled auto-uploads that haven't run will switch to manual."))return;await api("/api/accounts/youtube",{method:"DELETE"});toast("Disconnected");loadAcc()};
+  if($("#ytViews"))$("#ytViews").onclick=async()=>{try{const r=await api("/api/accounts/youtube/refresh-views",{method:"POST"});toast(`Checked ${r.checked} videos · ${r.updated} updated`)}catch(e){$("#accErr").textContent=e.message}};
+}
+
 /* calendar */
 const PF={instagram:"Instagram",youtube:"YouTube Shorts",tiktok:"TikTok",x:"X",other:"Other"};
 let calM=new Date();calM.setDate(1);let posts=[];
@@ -405,7 +437,7 @@ async function loadCal(){
   const byDay={};ps.forEach(p=>{const k=dkey(new Date(p.scheduled_at));(byDay[k]=byDay[k]||[]).push(p)});
   const today=dkey(new Date());let h=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(d=>`<div class="hd">${d}</div>`).join("");
   for(let i=0;i<42;i++){const d=new Date(start);d.setDate(start.getDate()+i);const k=dkey(d);
-    h+=`<div class="day ${d.getMonth()!==first.getMonth()?"out":""} ${k===today?"today":""}"><span class="n">${d.getDate()}</span>${(byDay[k]||[]).map(p=>`<button class="pc pf-${p.platform} ${p.status} ${p.due?"due":""}" title="${esc(PF[p.platform])} · ${esc(p.hook)}" onclick="openPost({id:${p.id}})">${fmtT(new Date(p.scheduled_at))} ${esc(p.hook)}</button>`).join("")}</div>`}
+    h+=`<div class="day ${d.getMonth()!==first.getMonth()?"out":""} ${k===today?"today":""}"><span class="n">${d.getDate()}</span>${(byDay[k]||[]).map(p=>`<button class="pc pf-${p.platform} ${p.status} ${p.due?"due":""}" title="${esc(PF[p.platform])} · ${esc(p.hook)}" onclick="openPost({id:${p.id}})">${p.external_id||p.auto?"⚡ ":""}${fmtT(new Date(p.scheduled_at))} ${esc(p.hook)}</button>`).join("")}</div>`}
   $("#cal").innerHTML=h;
   const due=await api("/api/posts?status=scheduled&start="+encodeURIComponent(new Date(Date.now()-90*864e5).toISOString())+"&end="+encodeURIComponent(new Date().toISOString()));
   $("#dueBox").style.display=due.length?"block":"none";
@@ -420,6 +452,9 @@ window.openPost=async({id,clip})=>{
    <div class="form" style="align-content:start"><div class="full"><b>${esc(p.hook)}</b></div>
     <div><label for="ppf">Platform</label><select id="ppf" ${isNew?"":"disabled"}>${Object.entries(PF).map(([k,v])=>`<option value="${k}" ${k===p.platform?"selected":""}>${v}</option>`).join("")}</select></div>
     <div><label for="pwhen">When (your time)</label><input id="pwhen" type="datetime-local" value="${localInput(new Date(p.scheduled_at))}" ${posted?"disabled":""}></div>
+    ${isNew||(p.platform==="youtube"&&!p.external_id&&!posted)?`<div class="full" id="autoRow" style="display:none"><label style="display:flex;gap:8px;align-items:center;color:var(--ink);margin:0"><input type="checkbox" id="pauto" ${p.auto?"checked":""} ${isNew?"":"disabled"}> Upload automatically to <b id="autoCh"></b></label><div class="sub" style="font-size:12px;margin-top:4px" id="autoNote"></div></div>`:""}
+    ${p.external_id?`<div class="full"><span class="badge b-ok">Uploaded to YouTube</span> <a href="${esc(p.posted_url)}" target="_blank" rel="noopener" style="color:var(--acc2)">Open</a></div>`:""}
+    ${p.publish_error?`<div class="full err" style="margin:0">${esc(p.publish_error)}${p.auto&&!p.external_id?' <button type="button" id="pRetry" style="margin-left:6px">Retry upload</button>':""}</div>`:""}
     <div class="full"><label for="pcap">Caption for this post</label><textarea id="pcap">${esc(capOf(p))}</textarea></div>
     ${posted?`<div class="full"><label for="pviews">Views so far${p.rate_per_1k?` · earns ${inr(p.rate_per_1k)} per 1k for ${esc(p.campaign)}`:""}</label><input id="pviews" type="number" min="0" value="${p.views??""}" placeholder="e.g. 48200"></div>`:""}
     ${isNew?"":`<div class="full"><label for="purl">Link to the live post</label><input id="purl" placeholder="https://www.instagram.com/reel/…" value="${esc(p.posted_url||"")}"></div>`}
@@ -431,10 +466,15 @@ window.openPost=async({id,clip})=>{
     <div class="err full" id="pErr"></div></div>`;
   $("#mPost").classList.add("on");
   const err=e=>$("#pErr").textContent=e.message;
+  if($("#autoRow")){const acc=ACC||await api("/api/accounts").catch(()=>null);ACC=acc;const y=acc&&acc.youtube;
+    const sync=()=>{const on=$("#ppf").value==="youtube"&&y&&y.connected;$("#autoRow").style.display=on?"block":"none";if(on){$("#autoCh").textContent=y.channel;
+      $("#autoNote").textContent=y.audited?"Uploads now as private and YouTube makes it public at the scheduled time.":"Uploads now. Until Google approves the API audit, YouTube keeps it private and you make it public in YouTube Studio."}};
+    $("#ppf").onchange=sync;sync()}
+  if($("#pRetry"))$("#pRetry").onclick=async()=>{try{await api(`/api/posts/${p.id}/retry-upload`,{method:"POST"});done("Upload queued")}catch(e){err(e)}};
   const when=()=>new Date($("#pwhen").value).toISOString();
   $("#pCopy").onclick=()=>{navigator.clipboard?.writeText($("#pcap").value);toast("Caption copied")};
   const done=m=>{closeM("mPost");toast(m);counts();if(view==="calendar")loadCal()};
-  if($("#pSave"))$("#pSave").onclick=async()=>{try{if(isNew)await api("/api/posts",json("POST",{clip_id:p.clip_id,platform:$("#ppf").value,scheduled_at:when(),caption:$("#pcap").value}));
+  if($("#pSave"))$("#pSave").onclick=async()=>{try{if(isNew)await api("/api/posts",json("POST",{clip_id:p.clip_id,platform:$("#ppf").value,scheduled_at:when(),caption:$("#pcap").value,auto:!!($("#pauto")&&$("#pauto").checked&&$("#ppf").value==="youtube")}));
       else await api(`/api/posts/${p.id}`,json("PATCH",{scheduled_at:when(),caption:$("#pcap").value}));done(isNew?"Scheduled · see Calendar":"Saved")}catch(e){err(e)}};
   if($("#pDone"))$("#pDone").onclick=async()=>{try{const u=$("#purl").value.trim(),b=u?{posted_url:u,caption:$("#pcap").value}:{status:"posted",caption:$("#pcap").value};
       if($("#pviews")&&$("#pviews").value!=="")b.views=Math.round(+$("#pviews").value);await api(`/api/posts/${p.id}`,json("PATCH",b));done("Marked as posted")}catch(e){err(e)}};
@@ -479,6 +519,8 @@ $("#go").onclick=async()=>{
 $("#loginForm").onsubmit=async e=>{e.preventDefault();$("#lErr").textContent="";try{await api("/api/login",json("POST",{password:$("#pw").value}));$("#mLogin").classList.remove("on");$("#pw").value="";boot()}catch(err){$("#lErr").textContent=err.message}};
 $("#logout").onclick=async()=>{await fetch("/api/logout",{method:"POST"});location.reload()};
 async function boot(){await health();try{await api("/api/me");$("#mLogin").classList.remove("on");load()}catch(e){}}
+{const q=new URLSearchParams(location.search);if(q.get("yt_error"))setTimeout(()=>toast("YouTube connection cancelled: "+esc(q.get("yt_error"))),600);
+ const h=location.hash.slice(1);if(["accounts","calendar","campaigns","analytics","projects","review","approved"].includes(h))view=h,setTimeout(()=>go(h),0);if(q.get("yt_error")||h)history.replaceState(null,"","/")}
 boot();setInterval(()=>{if(!document.hidden){health();counts()}},15000);
 </script>
 </body>

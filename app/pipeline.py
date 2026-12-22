@@ -167,6 +167,17 @@ HANDLERS = {"transcribe": transcribe, "moments": moments, "render": render}
 
 def execute(kind, payload, attempt):
     """Run a job. Raise to retry; after the last attempt, record the failure and stop retrying."""
+    if kind == "publish":
+        from . import youtube
+        try:
+            youtube.publish(payload)
+        except youtube.PermanentError:
+            return  # error already stored on the post; retrying won't help
+        except Exception as e:
+            if attempt < settings.max_attempts:
+                raise
+            db.run("UPDATE posts SET publish_error=%s WHERE id=%s", (f"Upload failed after {attempt} tries: {str(e)[:200]}", payload.get("post_id")))
+        return
     try:
         HANDLERS[kind](payload)
     except Exception as e:

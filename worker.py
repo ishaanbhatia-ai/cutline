@@ -37,3 +37,9 @@ async def on_moments(message: Message[dict[str, Any]]) -> None:
 @subscribe(topic=TOPICS["render"], max_attempts=settings.max_attempts, max_concurrency=4)
 async def on_render(message: Message[dict[str, Any]]) -> None:
     await _run("render", message)
+
+
+# YouTube uploads: one at a time keeps quota use predictable.
+@subscribe(topic=TOPICS["publish"], max_attempts=settings.max_attempts, max_concurrency=1)
+async def on_publish(message: Message[dict[str, Any]]) -> None:
+    await _run("publish", message)

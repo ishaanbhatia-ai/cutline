@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 import cutline_ai as ai
 
-from . import analytics, auth, campaigns, db, pipeline, schedule, storage
+from . import analytics, auth, campaigns, db, pipeline, schedule, storage, youtube
 from .config import settings
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -21,6 +21,8 @@ authed = [Depends(auth.require)]
 app.include_router(schedule.router)
 app.include_router(campaigns.router)
 app.include_router(analytics.router)
+app.include_router(youtube.router)
+app.include_router(youtube.public)
 
 
 @app.exception_handler(db.NotConfigured)
@@ -53,7 +55,7 @@ def health():
         except Exception:
             db_ok = False
     return {"env": settings.env, "database": db_ok, "storage": storage.mode(), "blob_auth": storage.auth_kind(), "gemini_key": settings.gemini_key,
-            "password_set": bool(settings.password), "auth_required": settings.auth_required, "model": ai.DEFAULT_MODEL,
+            "password_set": bool(settings.password), "auth_required": settings.auth_required, "model": ai.DEFAULT_MODEL, "youtube": youtube.account() is not None if db_ok else False,
             "max_minutes": settings.max_video_minutes}
 
 

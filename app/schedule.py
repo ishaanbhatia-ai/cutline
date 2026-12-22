@@ -18,7 +18,7 @@ POST_HOSTS = {"instagram": ("instagram.com",), "youtube": ("youtube.com", "youtu
 
 SELECT = """SELECT p.*, c.hook, c.title AS clip_title, c.caption AS clip_caption, c.hashtags, c.video_url, c.score, c.duration,
                    pr.title AS project, pr.client, pr.campaign_id, ca.name AS campaign, ca.rate_per_1k::float AS rate_per_1k,
-                   CASE WHEN p.status='scheduled' AND p.scheduled_at <= now() THEN true ELSE false END AS due
+                   CASE WHEN p.status='scheduled' AND p.scheduled_at <= now() AND p.external_id IS NULL AND NOT p.auto THEN true ELSE false END AS due
             FROM posts p JOIN clips c ON c.id=p.clip_id JOIN projects pr ON pr.id=c.project_id
             LEFT JOIN campaigns ca ON ca.id=pr.campaign_id"""
 
@@ -44,6 +44,7 @@ class PostIn(BaseModel):
     platform: str
     scheduled_at: datetime
     caption: str | None = Field(default=None, max_length=2200)
+    auto: bool = False  # YouTube only: upload automatically through the connected channel
 
 
 @router.post("")
@@ -56,14 +57,29 @@ def create(body: PostIn):
         raise HTTPException(404, "Clip not found")
     if clip["status"] != "approved":
         raise HTTPException(409, "Approve the clip before scheduling it")
-    row = db.one("""INSERT INTO posts(clip_id, platform, scheduled_at, caption) VALUES (%s,%s,%s,%s)
+    auto = _check_auto(body.platform, body.auto)
+    row = db.one("""INSERT INTO posts(clip_id, platform, scheduled_at, caption, auto) VALUES (%s,%s,%s,%s,%s)
                     ON CONFLICT (clip_id, platform) DO UPDATE SET scheduled_at=EXCLUDED.scheduled_at,
-                      caption=COALESCE(EXCLUDED.caption, posts.caption), status='scheduled', updated_at=now()
-                    WHERE posts.status <> 'posted' RETURNING id""",
-                 (body.clip_id, body.platform, body.scheduled_at, body.caption))
+                      caption=COALESCE(EXCLUDED.caption, posts.caption), auto=EXCLUDED.auto, status='scheduled', updated_at=now()
+                    WHERE posts.status <> 'posted' AND posts.external_id IS NULL RETURNING id""",
+                 (body.clip_id, body.platform, body.scheduled_at, body.caption, auto))
     if not row:
         raise HTTPException(409, f"Already posted on {body.platform}")
+    if auto:
+        from .youtube import schedule_upload
+        schedule_upload(row["id"])
     return get(row["id"])
+
+
+def _check_auto(platform: str, auto: bool) -> bool:
+    if not auto:
+        return False
+    if platform != "youtube":
+        raise HTTPException(400, "Auto-posting is only available for YouTube so far")
+    from .youtube import account
+    if not account():
+        raise HTTPException(409, "Connect your YouTube channel first (Accounts page)")
+    return True
 
 
 @router.get("")
@@ -82,7 +98,7 @@ def list_(start: datetime | None = None, end: datetime | None = None, status: st
 
 @router.get("/summary")
 def summary():
-    return db.one("""SELECT count(*) FILTER (WHERE status='scheduled' AND scheduled_at <= now()) AS due,
+    return db.one("""SELECT count(*) FILTER (WHERE status='scheduled' AND scheduled_at <= now() AND NOT auto) AS due,
                             count(*) FILTER (WHERE status='scheduled' AND scheduled_at > now()) AS upcoming,
                             count(*) FILTER (WHERE status='posted') AS posted,
                             (SELECT count(*) FROM clips c WHERE c.status='approved'
@@ -112,6 +128,8 @@ def patch(pid: int, body: PostPatch):
     if not cur:
         raise HTTPException(404, "Post not found")
     data = body.model_dump(exclude_none=True)
+    if cur["external_id"] and ("scheduled_at" in data or data.get("status") == "cancelled"):
+        raise HTTPException(409, "Already uploaded to YouTube. Change or remove it in YouTube Studio.")
     if "status" in data and data["status"] not in ("scheduled", "posted", "cancelled"):
         raise HTTPException(400, "status must be scheduled, posted or cancelled")
     if "scheduled_at" in data and data["scheduled_at"].tzinfo is None:
@@ -137,7 +155,7 @@ def patch(pid: int, body: PostPatch):
 
 @router.delete("/{pid}")
 def delete(pid: int):
-    row = db.one("DELETE FROM posts WHERE id=%s AND status<>'posted' RETURNING id", (pid,))
+    row = db.one("DELETE FROM posts WHERE id=%s AND status<>'posted' AND external_id IS NULL RETURNING id", (pid,))
     if not row:
         raise HTTPException(409, "Not found, or already posted (mark it cancelled instead)")
     return {"deleted": pid}
