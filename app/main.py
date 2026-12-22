@@ -12,12 +12,13 @@ from pydantic import BaseModel, Field
 
 import cutline_ai as ai
 
-from . import auth, db, pipeline, storage
+from . import auth, db, pipeline, schedule, storage
 from .config import settings
 
 ROOT = Path(__file__).resolve().parent.parent
 app = FastAPI(title="Cutline API", docs_url="/api/docs", openapi_url="/api/openapi.json")
 authed = [Depends(auth.require)]
+app.include_router(schedule.router)
 
 
 @app.exception_handler(db.NotConfigured)

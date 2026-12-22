@@ -64,6 +64,16 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
 .empty{padding:36px;text-align:center;color:var(--dim)}
 .err{color:#fb7185;font-size:13px;margin-top:8px}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.cal .hd{background:var(--panel2);font-size:11.5px;color:var(--dim);padding:6px 8px}
+.cal .day{background:var(--panel);min-height:104px;padding:6px;display:flex;flex-direction:column;gap:3px}
+.cal .day.out{background:#0d0d10}.cal .day.out .n{color:var(--line2)}.cal .day.today{box-shadow:inset 0 0 0 1px var(--acc)}
+.cal .n{font:500 11.5px ui-monospace,monospace;color:var(--dim)}
+.pc{font-size:11.5px;line-height:1.3;padding:3px 6px;border-radius:5px;cursor:pointer;border:0;text-align:left;min-height:0;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.pf-instagram{background:rgba(236,72,153,.18)}.pf-youtube{background:rgba(239,68,68,.18)}.pf-tiktok{background:rgba(56,189,248,.16)}.pf-x{background:rgba(161,161,170,.18)}.pf-other{background:rgba(139,92,246,.18)}
+.pc.posted{opacity:.55;text-decoration:line-through}.pc.due{outline:1px solid var(--warn)}.pc.cancelled{display:none}
+.duel{display:grid;grid-template-columns:56px 1fr auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.duel video{width:56px;aspect-ratio:9/16;border-radius:6px;object-fit:cover;background:#000}
 @media(max-width:1050px){.studio{grid-template-columns:1fr 1fr}.studio>:last-child{grid-column:1/-1}}
 @media(max-width:820px){.app{grid-template-columns:1fr}aside{position:static;height:auto;flex-direction:row;flex-wrap:wrap}.health{display:none}.k4{grid-template-columns:1fr 1fr}.c2,.studio,.form{grid-template-columns:1fr}main{padding:16px}}
 </style>
@@ -76,6 +86,7 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
   <button class="nav" data-v="projects">Projects <span class="ct" id="ctP">0</span></button>
   <button class="nav" data-v="review">Review queue <span class="ct" id="ctR">0</span></button>
   <button class="nav" data-v="approved">Ready to post <span class="ct" id="ctA">0</span></button>
+  <button class="nav" data-v="calendar">Calendar <span class="ct" id="ctD">0</span></button>
   <div class="health" id="health">Checking server…</div><button class="nav" id="logout" style="margin-top:6px;font-size:12px">Sign out</button>
 </aside>
 <main>
@@ -104,6 +115,14 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
   <div class="p"><div class="clips" id="appClips"></div></div>
 </section>
 
+<section class="view" id="v-calendar">
+  <div class="top"><div><h1>Calendar</h1><div class="sub">Schedule approved clips per platform. Until a platform is connected you post them yourself; the calendar tells you what's due.</div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button onclick="calMove(-1)" aria-label="Previous month">‹</button><b id="calTitle" style="align-self:center;min-width:120px;text-align:center"></b><button onclick="calMove(1)" aria-label="Next month">›</button><button class="pri" onclick="openFill()">Auto-fill schedule</button></div></div>
+  <div class="g k4" id="calKpis"></div>
+  <div class="p" id="dueBox" style="margin-top:12px;display:none"><h2>Due now</h2><div id="dueList"></div></div>
+  <div style="margin-top:12px" class="cal" id="cal"></div>
+</section>
+
 <section class="view" id="v-studio">
   <div class="top"><div><button onclick="history.length>1?go(back):go('review')">← Back</button></div><div id="stStatus"></div></div>
   <div id="studio"></div>
@@ -125,6 +144,22 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
     <div class="full"><label for="fAud">Audience</label><input id="fAud" value="Indian viewers watching on their phones"></div>
     <div class="full"><label style="display:flex;gap:8px;align-items:center;color:var(--ink);margin:0"><input type="checkbox" id="fPerm"> I own this video or have the creator's permission to clip it</label></div>
     <div class="full"><button class="pri" style="width:100%" id="go">Upload and find clips</button><div class="prog" style="margin-top:10px;display:none" id="upProg"><span id="upBar" style="width:0"></span></div><div class="err" id="newErr"></div></div>
+  </div>
+</div></div>
+<div class="modal" id="mPost" role="dialog" aria-modal="true" aria-labelledby="pT"><div class="mbox" style="width:min(720px,100%)">
+  <div class="top" style="margin-bottom:14px"><h2 id="pT">Schedule post</h2><button onclick="closeM('mPost')" aria-label="Close">✕</button></div>
+  <div style="display:grid;grid-template-columns:150px 1fr;gap:16px" id="postBody"></div>
+</div></div>
+<div class="modal" id="mFill" role="dialog" aria-modal="true" aria-labelledby="fT"><div class="mbox" style="width:min(460px,100%)">
+  <div class="top" style="margin-bottom:14px"><h2 id="fT">Auto-fill schedule</h2><button onclick="closeM('mFill')" aria-label="Close">✕</button></div>
+  <div class="sub" style="margin-bottom:12px">Spreads approved clips you haven't scheduled yet, best score first, over the next days. Existing posts aren't moved.</div>
+  <div class="form">
+    <div class="full"><label>Platforms</label><div class="chips" id="fillPf"></div></div>
+    <div><label for="fillDays">Days</label><select id="fillDays"><option>3</option><option selected>7</option><option>14</option><option>30</option></select></div>
+    <div><label for="fillPer">Posts per day, per platform</label><select id="fillPer"><option selected>1</option><option>2</option><option>3</option></select></div>
+    <div class="full"><label for="fillTimes">Times (your local time, best first)</label><input id="fillTimes" value="19:00, 13:00, 21:30"></div>
+    <div class="full" id="fillPrev"></div>
+    <div class="full" style="display:flex;gap:8px"><button onclick="fill(true)">Preview</button><button class="pri" onclick="fill(false)">Schedule them</button></div>
   </div>
 </div></div>
 <div class="toast" id="toast" role="status"></div>
@@ -154,7 +189,7 @@ const card=c=>`<div class="card" onclick="openClip(${c.id})">${c.render_status==
 
 async function health(){try{H=await api("/api/health");const d=(ok,t)=>`<span><span class="dot ${ok?"ok":"bad"}"></span>${t}</span>`;
   $("#health").innerHTML=d(H.database,"Database")+d(H.gemini_key,"Gemini key")+d(H.storage==="blob","Blob storage"+(H.storage==="local"?" (local)":""))+`<span class="dim mono" style="font-size:11px">${esc(H.model)} · ≤${H.max_minutes} min videos</span>`}catch(e){$("#health").innerHTML='<span><span class="dot bad"></span>Server offline</span>'}}
-async function counts(){try{const s=await api("/api/stats");$("#ctP").textContent=s.projects.n;$("#ctR").textContent=s.clips.review||0;$("#ctA").textContent=s.clips.approved||0;return s}catch(e){}}
+async function counts(){try{const s=await api("/api/stats");$("#ctP").textContent=s.projects.n;$("#ctR").textContent=s.clips.review||0;$("#ctA").textContent=s.clips.approved||0;api("/api/posts/summary").then(q=>{$("#ctD").textContent=q.due||0;$("#ctD").style.background=q.due?"var(--warn)":"";$("#ctD").style.color=q.due?"#000":""}).catch(()=>{});return s}catch(e){}}
 
 async function load(){
   const s=await counts();
@@ -172,6 +207,7 @@ async function load(){
     clearTimeout(pollT);if(ps.some(p=>p.status==="running"||p.status==="queued"))pollT=setTimeout(()=>view==="projects"&&load(),3000);
   }
   if(view==="review"){const cl=await api("/api/clips?status=review");$("#revClips").innerHTML=cl.length?cl.map(card).join(""):'<div class="empty">All caught up.</div>';clearTimeout(pollT);if(cl.some(c=>c.render_status==="pending"))pollT=setTimeout(()=>view==="review"&&load(),3000)}
+  if(view==="calendar")await loadCal();
   if(view==="approved"){const cl=await api("/api/clips?status=approved");$("#appClips").innerHTML=cl.length?cl.map(card).join(""):'<div class="empty">Approve clips in the review queue.</div>'}
 }
 window.retry=async id=>{try{await api(`/api/projects/${id}/retry`,{method:"POST"});toast("Started again");load()}catch(e){toast(esc(e.message))}};
@@ -193,7 +229,7 @@ function renderStudio(){
      <div class="p"><div class="form"><div class="full"><label for="hook">On-screen hook</label><input id="hook" maxlength="120" value="${esc(c.hook)}"></div>
        <div class="full"><label for="cap">Caption</label><textarea id="cap" maxlength="2200">${esc(c.caption)}</textarea></div>
        <div class="full"><label for="tags">Hashtags (space separated)</label><input id="tags" value="${esc((c.hashtags||[]).join(" "))}"></div>
-       <div class="full" style="display:flex;gap:8px;flex-wrap:wrap"><button id="save">Save text</button><button class="okb" id="ok">Approve</button><button class="badb" id="no">Discard</button><button id="copy">Copy caption</button></div></div>
+       <div class="full" style="display:flex;gap:8px;flex-wrap:wrap"><button id="save">Save text</button><button class="okb" id="ok">Approve</button><button class="badb" id="no">Discard</button><button id="copy">Copy caption</button>${c.status==="approved"?'<button class="pri" id="sched">Schedule…</button>':""}</div></div>
        <div class="sub" style="margin-top:8px">A new hook shows in the video after a re-render.</div></div>
      <div class="p"><h2 style="margin-bottom:8px">Transcript</h2><div class="trans">${tr.length?tr.filter(s=>s.end>c.start_s-20&&s.start<c.end_s+20).map(s=>{const inn=s.end>c.start_s&&s.start<c.end_s;return `<div><span class="ts">${mmss(s.start)}</span>${inn?`<mark>${esc(s.text)}</mark>`:esc(s.text)}</div>`}).join(""):'<span class="dim">Transcript unavailable</span>'}</div></div>
    </div>
@@ -206,16 +242,76 @@ function renderStudio(){
   $("#save").onclick=async()=>{try{await patch({hook:$("#hook").value,caption:$("#cap").value,hashtags:$("#tags").value.split(/\s+/).filter(Boolean)});toast("Saved")}catch(e){toast(esc(e.message))}};
   $("#ok").onclick=async()=>{await patch({status:"approved",hook:$("#hook").value,caption:$("#cap").value});toast("Approved · in Ready to post");nextClip()};
   $("#no").onclick=async()=>{await patch({status:"discarded"});toast("Discarded");nextClip()};
+  if($("#sched"))$("#sched").onclick=()=>openPost({clip:c});
   $("#copy").onclick=()=>{navigator.clipboard?.writeText(`${$("#cap").value}\n\n${$("#tags").value.split(/\s+/).filter(Boolean).map(t=>"#"+t.replace(/^#/,"")).join(" ")}`);toast("Caption copied")};
 }
 async function pollClip(){const p=await api(`/api/projects/${cur.project_id}`);const c=p.clips.find(x=>x.id===cur.id);cur={...c};if(c.render_status==="pending"&&view==="studio")setTimeout(pollClip,3000);else renderStudio()}
 async function nextClip(){counts();const rv=await api("/api/clips?status=review");if(rv.length){await openClip(rv[0].id)}else go("approved")}
 
+/* calendar */
+const PF={instagram:"Instagram",youtube:"YouTube Shorts",tiktok:"TikTok",x:"X",other:"Other"};
+let calM=new Date();calM.setDate(1);let posts=[];
+const pad=n=>String(n).padStart(2,"0");
+const dkey=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const localInput=d=>`${dkey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const fmtT=d=>d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+const capOf=p=>`${p.caption||p.clip_caption||""}\n\n${(p.hashtags||[]).map(t=>"#"+t).join(" ")}`.trim();
+window.closeM=id=>$("#"+id).classList.remove("on");
+window.calMove=d=>{calM.setMonth(calM.getMonth()+d);loadCal()};
+async function loadCal(){
+  const first=new Date(calM),start=new Date(first);start.setDate(1-((first.getDay()+6)%7));
+  const end=new Date(start);end.setDate(start.getDate()+42);
+  const [ps,sm]=await Promise.all([api(`/api/posts?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`),api("/api/posts/summary")]);
+  posts=ps;$("#calTitle").textContent=first.toLocaleDateString([], {month:"long",year:"numeric"});
+  $("#calKpis").innerHTML=[["Due now",sm.due,"post these, then paste the link"],["Upcoming",sm.upcoming,"scheduled"],["Posted",sm.posted,"all time"],["Approved, not scheduled",sm.unscheduled,"use Auto-fill"]].map(([l,v,h])=>`<div class="p kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="h">${h}</div></div>`).join("");
+  const byDay={};ps.forEach(p=>{const k=dkey(new Date(p.scheduled_at));(byDay[k]=byDay[k]||[]).push(p)});
+  const today=dkey(new Date());let h=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(d=>`<div class="hd">${d}</div>`).join("");
+  for(let i=0;i<42;i++){const d=new Date(start);d.setDate(start.getDate()+i);const k=dkey(d);
+    h+=`<div class="day ${d.getMonth()!==first.getMonth()?"out":""} ${k===today?"today":""}"><span class="n">${d.getDate()}</span>${(byDay[k]||[]).map(p=>`<button class="pc pf-${p.platform} ${p.status} ${p.due?"due":""}" title="${esc(PF[p.platform])} · ${esc(p.hook)}" onclick="openPost({id:${p.id}})">${fmtT(new Date(p.scheduled_at))} ${esc(p.hook)}</button>`).join("")}</div>`}
+  $("#cal").innerHTML=h;
+  const due=await api("/api/posts?status=scheduled&start="+encodeURIComponent(new Date(Date.now()-90*864e5).toISOString())+"&end="+encodeURIComponent(new Date().toISOString()));
+  $("#dueBox").style.display=due.length?"block":"none";
+  $("#dueList").innerHTML=due.map(p=>`<div class="duel"><video src="${esc(p.video_url)}#t=1" muted preload="metadata"></video><div><b>${esc(p.hook)}</b><div class="sub">${esc(PF[p.platform])} · was due ${new Date(p.scheduled_at).toLocaleString([], {dateStyle:"medium",timeStyle:"short"})}</div></div><button onclick="openPost({id:${p.id}})">Post it →</button></div>`).join("");
+}
+window.openPost=async({id,clip})=>{
+  let p=id?await api(`/api/posts/${id}`):null;
+  if(!p){const t=new Date(Date.now()+864e5);t.setHours(19,0,0,0);p={clip_id:clip.id,platform:"instagram",scheduled_at:t.toISOString(),hook:clip.hook,clip_caption:clip.caption,hashtags:clip.hashtags,video_url:clip.video_url,status:"new"}}
+  const isNew=p.status==="new",posted=p.status==="posted";
+  $("#pT").textContent=isNew?"Schedule post":posted?"Posted":"Scheduled post";
+  $("#postBody").innerHTML=`<video src="${esc(p.video_url)}" controls playsinline style="width:150px;aspect-ratio:9/16;border-radius:10px;background:#000"></video>
+   <div class="form" style="align-content:start"><div class="full"><b>${esc(p.hook)}</b></div>
+    <div><label for="ppf">Platform</label><select id="ppf" ${isNew?"":"disabled"}>${Object.entries(PF).map(([k,v])=>`<option value="${k}" ${k===p.platform?"selected":""}>${v}</option>`).join("")}</select></div>
+    <div><label for="pwhen">When (your time)</label><input id="pwhen" type="datetime-local" value="${localInput(new Date(p.scheduled_at))}" ${posted?"disabled":""}></div>
+    <div class="full"><label for="pcap">Caption for this post</label><textarea id="pcap">${esc(capOf(p))}</textarea></div>
+    ${isNew?"":`<div class="full"><label for="purl">Link to the live post</label><input id="purl" placeholder="https://www.instagram.com/reel/…" value="${esc(p.posted_url||"")}"></div>`}
+    <div class="full" style="display:flex;gap:8px;flex-wrap:wrap">
+      ${isNew?'<button class="pri" id="pSave">Schedule</button>':`${posted?"":'<button id="pSave">Save changes</button>'}<button class="okb" id="pDone">${posted?"Update link":"Mark as posted"}</button>`}
+      <a href="${esc(p.video_url)}" download target="_blank" rel="noopener"><button type="button">Download video</button></a>
+      <button type="button" id="pCopy">Copy caption</button>
+      ${!isNew&&!posted?'<button class="badb" id="pDel">Unschedule</button>':""}</div>
+    <div class="err full" id="pErr"></div></div>`;
+  $("#mPost").classList.add("on");
+  const err=e=>$("#pErr").textContent=e.message;
+  const when=()=>new Date($("#pwhen").value).toISOString();
+  $("#pCopy").onclick=()=>{navigator.clipboard?.writeText($("#pcap").value);toast("Caption copied")};
+  const done=m=>{closeM("mPost");toast(m);counts();if(view==="calendar")loadCal()};
+  if($("#pSave"))$("#pSave").onclick=async()=>{try{if(isNew)await api("/api/posts",json("POST",{clip_id:p.clip_id,platform:$("#ppf").value,scheduled_at:when(),caption:$("#pcap").value}));
+      else await api(`/api/posts/${p.id}`,json("PATCH",{scheduled_at:when(),caption:$("#pcap").value}));done(isNew?"Scheduled · see Calendar":"Saved")}catch(e){err(e)}};
+  if($("#pDone"))$("#pDone").onclick=async()=>{try{const u=$("#purl").value.trim();await api(`/api/posts/${p.id}`,json("PATCH",u?{posted_url:u,caption:$("#pcap").value}:{status:"posted",caption:$("#pcap").value}));done("Marked as posted")}catch(e){err(e)}};
+  if($("#pDel"))$("#pDel").onclick=async()=>{try{await api(`/api/posts/${p.id}`,{method:"DELETE"});done("Unscheduled")}catch(e){err(e)}};
+};
+$("#mPost").onclick=e=>{if(e.target.id==="mPost")closeM("mPost")};$("#mFill").onclick=e=>{if(e.target.id==="mFill")closeM("mFill")};
+window.openFill=()=>{$("#fillPf").innerHTML=Object.entries(PF).filter(([k])=>k!=="other").map(([k,v])=>`<label style="display:flex;gap:6px;align-items:center;color:var(--ink);margin:0 10px 0 0"><input type="checkbox" value="${k}" ${k==="instagram"||k==="youtube"?"checked":""}> ${v}</label>`).join("");$("#fillPrev").innerHTML="";$("#mFill").classList.add("on")};
+window.fill=async dry=>{try{const r=await api("/api/posts/autofill",json("POST",{platforms:$$("#fillPf input:checked").map(i=>i.value),days:+$("#fillDays").value,per_day:+$("#fillPer").value,
+    times:$("#fillTimes").value.split(/[,\s]+/).filter(Boolean).map(t=>t.padStart(5,"0")),tz_offset_minutes:-new Date().getTimezoneOffset(),dry_run:dry}));
+  if(dry){$("#fillPrev").innerHTML=r.planned?`<div class="sub" style="max-height:180px;overflow:auto">${r.plan.map(x=>`<div>${new Date(x.scheduled_at).toLocaleString([], {weekday:"short",day:"numeric",month:"short",hour:"numeric",minute:"2-digit"})} · ${esc(PF[x.platform])} · ${esc(x.hook)}</div>`).join("")}</div>`:'<div class="sub">Nothing to schedule: approve some clips first.</div>'}
+  else{closeM("mFill");toast(`Scheduled ${r.planned} posts`);go("calendar")}}catch(e){$("#fillPrev").innerHTML=`<div class="err">${esc(e.message)}</div>`}};
+
 /* new project */
 let file=null;
 window.openNew=()=>{$("#mNew").classList.add("on");$("#newErr").textContent=""};
 window.closeNew=()=>$("#mNew").classList.remove("on");
-$("#mNew").onclick=e=>{if(e.target.id==="mNew")closeNew()};document.addEventListener("keydown",e=>{if(e.key==="Escape")closeNew()});
+$("#mNew").onclick=e=>{if(e.target.id==="mNew")closeNew()};document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeNew();closeM("mPost");closeM("mFill")}});
 const drop=$("#drop");drop.onclick=()=>$("#file").click();drop.onkeydown=e=>{if(e.key==="Enter"||e.key===" ")$("#file").click()};
 $("#file").onchange=e=>pick(e.target.files[0]);drop.ondragover=e=>{e.preventDefault();drop.classList.add("over")};drop.ondragleave=()=>drop.classList.remove("over");
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove("over");pick(e.dataTransfer.files[0])};

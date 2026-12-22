@@ -70,6 +70,20 @@ CREATE TABLE IF NOT EXISTS events (
   level      TEXT NOT NULL,
   message    TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS posts (
+  id           BIGSERIAL PRIMARY KEY,
+  clip_id      BIGINT NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
+  platform     TEXT NOT NULL,                       -- instagram | youtube | tiktok | x | other
+  scheduled_at TIMESTAMPTZ NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'scheduled',   -- scheduled | posted | cancelled
+  caption      TEXT,                                -- per-post override; falls back to the clip's caption
+  posted_url   TEXT,
+  posted_at    TIMESTAMPTZ,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (clip_id, platform)
+);
+CREATE INDEX IF NOT EXISTS posts_when ON posts(scheduled_at);
 CREATE TABLE IF NOT EXISTS login_attempts (
   ip TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), ok BOOLEAN NOT NULL
 );
