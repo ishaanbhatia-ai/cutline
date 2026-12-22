@@ -31,7 +31,7 @@ Design choices
 | Concern | How it is handled |
 | --- | --- |
 | Function time limit (300 s on Hobby) | Work is split into small jobs: one per 10-minute audio chunk, one per clip. No job processes the whole video. |
-| Large uploads | Browser uploads straight to Blob with a server-signed client token (same format as `@vercel/blob`). |
+| Large uploads | Browser uploads straight to Blob with a server-signed presigned URL (OIDC stores) or client token (token stores), same protocol as `@vercel/blob`. |
 | Duplicate deliveries | Every job is idempotent: chunk status, `UNIQUE(project_id, key)` on clips, `render_version` on re-renders, idempotency keys on every send. |
 | Failures | Exponential backoff (20 s → 5 min), 4 attempts, then the chunk / clip / project is marked failed with the reason, visible in the UI. |
 | Fan-in | When the last chunk finishes, a single `moments` job is queued (idempotency key per project run). Renders finish the project when none are pending. |
@@ -46,7 +46,7 @@ Design choices
 ## Configure on Vercel
 
 1. Import this repo (framework preset: FastAPI is detected from `pyproject.toml`).
-2. Storage → create a **Blob** store and connect it (sets `BLOB_READ_WRITE_TOKEN`).
+2. Storage → create a **Blob** store (public access) and connect it. Newer stores set `BLOB_STORE_ID` and authenticate with Vercel OIDC (browser uploads use presigned URLs); older stores set `BLOB_READ_WRITE_TOKEN` (client tokens). Both are supported.
 3. Storage → connect a **Neon Postgres** database (sets `DATABASE_URL` / `POSTGRES_URL`).
 4. Settings → Environment Variables:
    - `GEMINI_API_KEY` — your Gemini key

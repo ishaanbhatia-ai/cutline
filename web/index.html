@@ -136,7 +136,7 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
 </div></div>
 
 <script type="module">
-import { upload } from "./vendor/blob-client.js";  // @vercel/blob 3.0.1 client, bundled with esbuild
+import { upload, uploadPresigned } from "./vendor/blob-client.js";  // @vercel/blob 3.0.1 client, bundled with esbuild
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const mmss=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,"0")}`;
@@ -222,7 +222,9 @@ drop.ondrop=e=>{e.preventDefault();drop.classList.remove("over");pick(e.dataTran
 function pick(f){if(!f)return;file=f;$("#fName").textContent=`${f.name} · ${(f.size/1e6).toFixed(1)} MB`;if(!$("#fTitle").value)$("#fTitle").value=f.name.replace(/\.[^.]+$/,"")}
 const bar=p=>{$("#upProg").style.display="block";$("#upBar").style.width=p+"%"};
 async function uploadFile(f){
-  if(H.storage==="blob"){const b=await upload(f.name,f,{access:"public",handleUploadUrl:"/api/uploads/token",multipart:f.size>50e6,onUploadProgress:e=>bar(e.percentage)});return b.url}
+  if(H.storage==="blob"){const opts={access:"public",handleUploadUrl:"/api/uploads/token",multipart:f.size>50e6,onUploadProgress:e=>bar(e.percentage)};
+    const name=(f.name.replace(/[^A-Za-z0-9._-]+/g,"-").replace(/\.\.+/g,".").slice(-80))||"video.mp4";
+    const b=H.blob_auth==="oidc"?await uploadPresigned("uploads/"+name,f,opts):await upload("uploads/"+name,f,opts);return b.url}
   return await new Promise((res,rej)=>{const fd=new FormData();fd.append("file",f);const x=new XMLHttpRequest();x.open("POST","/api/uploads/local");x.upload.onprogress=e=>e.lengthComputable&&bar(100*e.loaded/e.total);
     x.onload=()=>x.status<300?res(JSON.parse(x.responseText).url):rej(new Error((JSON.parse(x.responseText||"{}").detail)||"Upload failed"));x.onerror=()=>rej(new Error("Server not reachable"));x.send(fd)});
 }

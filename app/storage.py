@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import re
 import time
 import uuid
@@ -12,10 +13,32 @@ from pathlib import Path
 from .config import settings
 
 ALLOWED_VIDEO = ["video/mp4", "video/quicktime", "video/x-matroska", "video/webm"]
+BLOB_API = os.environ.get("VERCEL_BLOB_API_URL", "https://vercel.com/api/blob")
+
+
+def store_id() -> str | None:
+    """Blob store id, from a read/write token (older stores) or BLOB_STORE_ID (stores that use Vercel OIDC)."""
+    if settings.blob_token:
+        parts = settings.blob_token.split("_")
+        return parts[3] if len(parts) > 3 and parts[3] else None
+    sid = os.environ.get("BLOB_STORE_ID", "").strip()
+    return sid.removeprefix("store_") or None
+
+
+def auth_kind() -> str:
+    """'token' (BLOB_READ_WRITE_TOKEN), 'oidc' (BLOB_STORE_ID + Vercel OIDC) or 'local'."""
+    if settings.blob_token:
+        return "token"
+    return "oidc" if store_id() else "local"
 
 
 def mode() -> str:
-    return "blob" if settings.blob_token else "local"
+    return "local" if auth_kind() == "local" else "blob"
+
+
+def public_host() -> str | None:
+    sid = store_id()
+    return f"{sid.lower()}.public.blob.vercel-storage.com" if sid else None
 
 
 def safe_name(name: str) -> str:
@@ -41,6 +64,35 @@ def client_upload_token(pathname: str) -> str:
     encoded = base64.b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode()
     sig = hmac.new(token.encode(), encoded.encode(), hashlib.sha256).hexdigest()
     return f"vercel_blob_client_{store_id}_" + base64.b64encode(f"{sig}.{encoded}".encode()).decode()
+
+
+def _b64url(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def presigned_upload(pathname: str) -> dict:
+    """OIDC stores: same flow as @vercel/blob's handleUploadPresigned. The server asks Blob for a short-lived
+    delegation scoped to this pathname, then signs the upload parameters; the browser PUTs straight to Blob."""
+    import httpx
+    from vercel.oidc import get_vercel_oidc_token_sync
+
+    max_bytes = settings.max_upload_mb * 1024 * 1024
+    body = {"pathname": pathname, "operations": ["put"], "validUntil": int((time.time() + 3600) * 1000),
+            "maximumSizeInBytes": max_bytes, "allowedContentTypes": ALLOWED_VIDEO}
+    r = httpx.post(f"{BLOB_API}/signed-token", json=body, timeout=15, headers={
+        "authorization": f"Bearer {get_vercel_oidc_token_sync()}", "x-vercel-blob-store-id": store_id() or "",
+        "x-api-version": "13"})
+    if r.status_code >= 400:
+        raise RuntimeError(f"Blob signed-token failed ({r.status_code}): {r.text[:200]}")
+    signed = r.json()
+    params = {
+        "vercel-blob-allowed-content-types": ",".join(sorted(ALLOWED_VIDEO)),
+        "vercel-blob-maximum-size-in-bytes": str(max_bytes),
+        "vercel-blob-add-random-suffix": "true",
+    }
+    lines = sorted(["operation=put", f"pathname={pathname}", *[f"{k}={v}" for k, v in params.items()]], key=lambda x: x.encode())
+    signature = _b64url(hmac.new(signed["clientSigningToken"].encode(), "\n".join(lines).encode(), hashlib.sha256).digest())
+    return {"delegationToken": signed["delegationToken"], "signature": signature, "params": params}
 
 
 def put_file(local_path: Path, pathname: str, content_type: str) -> str:

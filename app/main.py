@@ -27,6 +27,11 @@ async def not_configured(_, exc):
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    try:  # lets the Vercel SDK read this request's OIDC token (Blob and Queues authenticate with it)
+        from vercel.headers import set_headers
+        set_headers(dict(request.headers))
+    except Exception:
+        pass
     resp = await call_next(request)
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -44,7 +49,7 @@ def health():
             db_ok = True
         except Exception:
             db_ok = False
-    return {"env": settings.env, "database": db_ok, "storage": storage.mode(), "gemini_key": settings.gemini_key,
+    return {"env": settings.env, "database": db_ok, "storage": storage.mode(), "blob_auth": storage.auth_kind(), "gemini_key": settings.gemini_key,
             "password_set": bool(settings.password), "auth_required": settings.auth_required, "model": ai.DEFAULT_MODEL,
             "max_minutes": settings.max_video_minutes}
 
@@ -80,12 +85,17 @@ def me():
 async def upload_token(request: Request):
     """Speaks the @vercel/blob client protocol: the browser asks for a token, then uploads straight to Blob."""
     body = await request.json()
-    if body.get("type") != "blob.generate-client-token":
-        raise HTTPException(400, "Unsupported upload event.")
+    kind = body.get("type")
     if storage.mode() != "blob":
         raise HTTPException(400, "Blob storage is not configured; use the local upload.")
-    pathname = "uploads/" + storage.safe_name(str(body.get("payload", {}).get("pathname", "video.mp4")).split("/")[-1])
-    return {"type": "blob.generate-client-token", "clientToken": storage.client_upload_token(pathname)}
+    pathname = str(body.get("payload", {}).get("pathname", ""))
+    if not re.fullmatch(r"uploads/[A-Za-z0-9._-]{1,80}", pathname) or ".." in pathname:
+        raise HTTPException(400, "Invalid upload path.")
+    if kind == "blob.generate-presigned-url" and storage.auth_kind() == "oidc":
+        return {"type": kind, "presignedUrlPayload": storage.presigned_upload(pathname)}
+    if kind == "blob.generate-client-token" and storage.auth_kind() == "token":
+        return {"type": kind, "clientToken": storage.client_upload_token(pathname)}
+    raise HTTPException(400, "Unsupported upload event for this Blob store.")
 
 
 @app.post("/api/uploads/local", dependencies=authed)
@@ -101,10 +111,8 @@ def _allowed_source(url: str) -> bool:
     if url.startswith("/files/uploads/") and storage.mode() == "local":
         return ".." not in url
     u = urlparse(url)
-    if u.scheme != "https" or not settings.blob_token:
-        return False
-    store = settings.blob_token.split("_")[3].lower() if len(settings.blob_token.split("_")) > 3 else ""
-    return bool(store) and u.hostname == f"{store}.public.blob.vercel-storage.com" and u.path.startswith("/uploads/")
+    host = storage.public_host()
+    return u.scheme == "https" and bool(host) and u.hostname == host and u.path.startswith("/uploads/")
 
 
 # ---------------------------------------------------------------- projects

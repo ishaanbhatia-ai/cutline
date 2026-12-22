@@ -54,3 +54,44 @@ def test_source_url_allowlist(monkeypatch):
     assert not main._allowed_source("https://evil.example.com/uploads/v.mp4")
     assert not main._allowed_source("http://abc123.public.blob.vercel-storage.com/uploads/v.mp4")
     assert not main._allowed_source("https://abc123.public.blob.vercel-storage.com/projects/other.mp4")
+
+
+def test_presigned_upload_signature(monkeypatch):
+    import base64 as b64
+    import hashlib as hl
+    import hmac as hm
+
+    import httpx
+
+    from app import storage
+
+    monkeypatch.setenv("BLOB_STORE_ID", "store_AbC123")
+    seen = {}
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return {"delegationToken": "deleg.tok", "clientSigningToken": "signing-key"}
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        seen.update(url=url, body=json, headers=headers)
+        return R()
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    import vercel.oidc as o
+    monkeypatch.setattr(o, "get_vercel_oidc_token_sync", lambda: "oidc-token")
+    assert storage.auth_kind() == "oidc" and storage.public_host() == "abc123.public.blob.vercel-storage.com"
+
+    out = storage.presigned_upload("uploads/ep.mp4")
+    assert seen["url"].endswith("/signed-token") and seen["headers"]["x-vercel-blob-store-id"] == "AbC123"
+    assert seen["body"]["pathname"] == "uploads/ep.mp4" and seen["body"]["operations"] == ["put"]
+    lines = sorted(["operation=put", "pathname=uploads/ep.mp4", *[f"{k}={v}" for k, v in out["params"].items()]])
+    expect = b64.urlsafe_b64encode(hm.new(b"signing-key", "\n".join(lines).encode(), hl.sha256).digest()).decode().rstrip("=")
+    assert out["signature"] == expect and out["delegationToken"] == "deleg.tok"
+
+
+def test_upload_token_rejects_bad_paths(client):
+    client.post("/api/login", json={"password": "correct horse"})
+    r = client.post("/api/uploads/token", json={"type": "blob.generate-presigned-url", "payload": {"pathname": "../etc/passwd"}})
+    assert r.status_code == 400
