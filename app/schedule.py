@@ -17,9 +17,10 @@ PLATFORMS = ("instagram", "youtube", "tiktok", "x", "other")
 POST_HOSTS = {"instagram": ("instagram.com",), "youtube": ("youtube.com", "youtu.be"), "tiktok": ("tiktok.com",), "x": ("x.com", "twitter.com")}
 
 SELECT = """SELECT p.*, c.hook, c.title AS clip_title, c.caption AS clip_caption, c.hashtags, c.video_url, c.score, c.duration,
-                   pr.title AS project, pr.client,
+                   pr.title AS project, pr.client, pr.campaign_id, ca.name AS campaign, ca.rate_per_1k::float AS rate_per_1k,
                    CASE WHEN p.status='scheduled' AND p.scheduled_at <= now() THEN true ELSE false END AS due
-            FROM posts p JOIN clips c ON c.id=p.clip_id JOIN projects pr ON pr.id=c.project_id"""
+            FROM posts p JOIN clips c ON c.id=p.clip_id JOIN projects pr ON pr.id=c.project_id
+            LEFT JOIN campaigns ca ON ca.id=pr.campaign_id"""
 
 
 def _platform(v: str) -> str:
@@ -102,6 +103,7 @@ class PostPatch(BaseModel):
     caption: str | None = Field(default=None, max_length=2200)
     status: str | None = None
     posted_url: str | None = Field(default=None, max_length=500)
+    views: int | None = Field(default=None, ge=0, le=10**11)
 
 
 @router.patch("/{pid}")
@@ -116,6 +118,8 @@ def patch(pid: int, body: PostPatch):
         raise HTTPException(400, "scheduled_at needs a timezone")
     if "posted_url" in data:
         data["posted_url"] = _check_url(cur["platform"], data["posted_url"])
+    if "views" in data:
+        data["views_at"] = datetime.now(UTC)
     if data.get("status") == "posted" or ("posted_url" in data and cur["status"] != "posted"):
         data["status"] = "posted"
         data["posted_at"] = datetime.now(UTC)

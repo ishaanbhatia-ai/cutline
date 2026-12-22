@@ -12,13 +12,14 @@ from pydantic import BaseModel, Field
 
 import cutline_ai as ai
 
-from . import auth, db, pipeline, schedule, storage
+from . import auth, campaigns, db, pipeline, schedule, storage
 from .config import settings
 
 ROOT = Path(__file__).resolve().parent.parent
 app = FastAPI(title="Cutline API", docs_url="/api/docs", openapi_url="/api/openapi.json")
 authed = [Depends(auth.require)]
 app.include_router(schedule.router)
+app.include_router(campaigns.router)
 
 
 @app.exception_handler(db.NotConfigured)
@@ -121,6 +122,7 @@ class ProjectIn(BaseModel):
     source_url: str = Field(max_length=1000)
     title: str = Field(default="", max_length=200)
     client: str = Field(default="Own channel", max_length=120)
+    campaign_id: int | None = None
     clips: int = Field(default=5, ge=1, le=12)
     min: int = Field(default=20, ge=10, le=120)
     max: int = Field(default=60, ge=15, le=180)
@@ -142,9 +144,15 @@ def create_project(body: ProjectIn):
     if not settings.gemini_key:
         raise HTTPException(503, "GEMINI_API_KEY is not set on the server.")
     opts = {"clips": body.clips, "min": body.min, "max": body.max, "audience": body.audience, "style": body.style}
+    client = body.client.strip() or "Own channel"
+    if body.campaign_id is not None:
+        ca = db.one("SELECT cl.name FROM campaigns ca JOIN clients cl ON cl.id=ca.client_id WHERE ca.id=%s", (body.campaign_id,))
+        if not ca:
+            raise HTTPException(404, "Campaign not found")
+        client = ca["name"]
     title = body.title.strip() or re.sub(r"[-_]+", " ", Path(urlparse(body.source_url).path).stem)[:80]
-    p = db.one("INSERT INTO projects(title, client, source_url, options, message) VALUES (%s,%s,%s,%s,'Queued') RETURNING id",
-               (title, body.client.strip() or "Own channel", body.source_url, Jsonb(opts)))
+    p = db.one("INSERT INTO projects(title, client, campaign_id, source_url, options, message) VALUES (%s,%s,%s,%s,%s,'Queued') RETURNING id",
+               (title, client, body.campaign_id, body.source_url, Jsonb(opts)))
     try:
         pipeline.start_project(p["id"])
     except Exception as e:
@@ -154,7 +162,7 @@ def create_project(body: ProjectIn):
 
 @app.get("/api/projects", dependencies=authed)
 def list_projects():
-    return db.all_("""SELECT p.id, p.title, p.client, p.status, p.stage, p.message, p.error, p.duration, p.created_at,
+    return db.all_("""SELECT p.id, p.title, p.client, p.campaign_id, p.status, p.stage, p.message, p.error, p.duration, p.created_at,
                              p.chunks_total, count(c.id) AS n_clips,
                              count(c.id) FILTER (WHERE c.status='review') AS n_review,
                              count(c.id) FILTER (WHERE c.status='approved') AS n_approved

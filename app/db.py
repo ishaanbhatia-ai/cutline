@@ -84,6 +84,30 @@ CREATE TABLE IF NOT EXISTS posts (
   UNIQUE (clip_id, platform)
 );
 CREATE INDEX IF NOT EXISTS posts_when ON posts(scheduled_at);
+CREATE TABLE IF NOT EXISTS clients (
+  id         BIGSERIAL PRIMARY KEY,
+  name       TEXT NOT NULL UNIQUE,
+  contact    TEXT,
+  notes      TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS campaigns (
+  id          BIGSERIAL PRIMARY KEY,
+  client_id   BIGINT NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
+  name        TEXT NOT NULL,
+  rate_per_1k NUMERIC(10,2) NOT NULL DEFAULT 0,      -- INR per 1,000 views
+  budget      NUMERIC(12,2),                         -- INR cap; NULL = no cap
+  platforms   JSONB NOT NULL DEFAULT '[]',
+  brief       TEXT,
+  starts_on   DATE,
+  ends_on     DATE,
+  status      TEXT NOT NULL DEFAULT 'active',        -- active | paused | done
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (client_id, name)
+);
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS campaign_id BIGINT REFERENCES campaigns(id) ON DELETE SET NULL;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS views BIGINT;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS views_at TIMESTAMPTZ;
 CREATE TABLE IF NOT EXISTS login_attempts (
   ip TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), ok BOOLEAN NOT NULL
 );

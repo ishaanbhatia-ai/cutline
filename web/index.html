@@ -86,6 +86,7 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
   <button class="nav" data-v="projects">Projects <span class="ct" id="ctP">0</span></button>
   <button class="nav" data-v="review">Review queue <span class="ct" id="ctR">0</span></button>
   <button class="nav" data-v="approved">Ready to post <span class="ct" id="ctA">0</span></button>
+  <button class="nav" data-v="campaigns">Campaigns <span class="ct" id="ctC">0</span></button>
   <button class="nav" data-v="calendar">Calendar <span class="ct" id="ctD">0</span></button>
   <div class="health" id="health">Checking server…</div><button class="nav" id="logout" style="margin-top:6px;font-size:12px">Sign out</button>
 </aside>
@@ -115,6 +116,14 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
   <div class="p"><div class="clips" id="appClips"></div></div>
 </section>
 
+<section class="view" id="v-campaigns">
+  <div class="top"><div><h1>Campaigns</h1><div class="sub">Who you clip for and what they pay. Earnings = views on posted clips ÷ 1,000 × rate, capped at the budget.</div></div>
+    <button class="pri" onclick="openCamp()">+ New campaign</button></div>
+  <div class="g k4" id="campKpis"></div>
+  <div class="p" style="margin-top:12px;padding:6px 8px"><table><thead><tr><th>Campaign</th><th>Rate / 1k views</th><th>Posts</th><th>Views</th><th>Earned</th><th>Status</th></tr></thead><tbody id="tCamp"></tbody></table></div>
+  <div class="p" style="margin-top:12px"><h2 style="margin-bottom:8px">Clients</h2><div id="clientList"></div></div>
+</section>
+
 <section class="view" id="v-calendar">
   <div class="top"><div><h1>Calendar</h1><div class="sub">Schedule approved clips per platform. Until a platform is connected you post them yourself; the calendar tells you what's due.</div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button onclick="calMove(-1)" aria-label="Previous month">‹</button><b id="calTitle" style="align-self:center;min-width:120px;text-align:center"></b><button onclick="calMove(1)" aria-label="Next month">›</button><button class="pri" onclick="openFill()">Auto-fill schedule</button></div></div>
@@ -136,7 +145,7 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
   <input type="file" id="file" accept="video/*" hidden>
   <div class="form" style="margin-top:14px">
     <div><label for="fTitle">Title</label><input id="fTitle" placeholder="Ep 47 · Why middle-class India stays broke"></div>
-    <div><label for="fClient">Client</label><input id="fClient" value="Own channel"></div>
+    <div><label for="fCamp">Campaign</label><select id="fCamp"><option value="">None · own channel</option></select></div>
     <div><label for="fClips">Clips</label><select id="fClips"><option>3</option><option selected>5</option><option>8</option></select></div>
     <div><label for="fStyle">Caption style</label><select id="fStyle"><option value="bold">Bold pop (yellow)</option><option value="clean">Clean violet</option><option value="neon">Neon cyan</option></select></div>
     <div><label for="fMin">Min seconds</label><input id="fMin" type="number" value="20" min="10" max="90"></div>
@@ -161,6 +170,10 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
     <div class="full" id="fillPrev"></div>
     <div class="full" style="display:flex;gap:8px"><button onclick="fill(true)">Preview</button><button class="pri" onclick="fill(false)">Schedule them</button></div>
   </div>
+</div></div>
+<div class="modal" id="mCamp" role="dialog" aria-modal="true" aria-labelledby="cT"><div class="mbox" style="width:min(680px,100%)">
+  <div class="top" style="margin-bottom:14px"><h2 id="cT">Campaign</h2><button onclick="closeM('mCamp')" aria-label="Close">✕</button></div>
+  <div id="campBody"></div>
 </div></div>
 <div class="toast" id="toast" role="status"></div>
 <div class="modal" id="mLogin" role="dialog" aria-modal="true" aria-labelledby="lT"><div class="mbox" style="width:min(380px,100%)">
@@ -189,7 +202,7 @@ const card=c=>`<div class="card" onclick="openClip(${c.id})">${c.render_status==
 
 async function health(){try{H=await api("/api/health");const d=(ok,t)=>`<span><span class="dot ${ok?"ok":"bad"}"></span>${t}</span>`;
   $("#health").innerHTML=d(H.database,"Database")+d(H.gemini_key,"Gemini key")+d(H.storage==="blob","Blob storage"+(H.storage==="local"?" (local)":""))+`<span class="dim mono" style="font-size:11px">${esc(H.model)} · ≤${H.max_minutes} min videos</span>`}catch(e){$("#health").innerHTML='<span><span class="dot bad"></span>Server offline</span>'}}
-async function counts(){try{const s=await api("/api/stats");$("#ctP").textContent=s.projects.n;$("#ctR").textContent=s.clips.review||0;$("#ctA").textContent=s.clips.approved||0;api("/api/posts/summary").then(q=>{$("#ctD").textContent=q.due||0;$("#ctD").style.background=q.due?"var(--warn)":"";$("#ctD").style.color=q.due?"#000":""}).catch(()=>{});return s}catch(e){}}
+async function counts(){try{const s=await api("/api/stats");$("#ctP").textContent=s.projects.n;$("#ctR").textContent=s.clips.review||0;$("#ctA").textContent=s.clips.approved||0;api("/api/campaigns?status=active").then(c=>$("#ctC").textContent=c.length).catch(()=>{});api("/api/posts/summary").then(q=>{$("#ctD").textContent=q.due||0;$("#ctD").style.background=q.due?"var(--warn)":"";$("#ctD").style.color=q.due?"#000":""}).catch(()=>{});return s}catch(e){}}
 
 async function load(){
   const s=await counts();
@@ -208,6 +221,7 @@ async function load(){
   }
   if(view==="review"){const cl=await api("/api/clips?status=review");$("#revClips").innerHTML=cl.length?cl.map(card).join(""):'<div class="empty">All caught up.</div>';clearTimeout(pollT);if(cl.some(c=>c.render_status==="pending"))pollT=setTimeout(()=>view==="review"&&load(),3000)}
   if(view==="calendar")await loadCal();
+  if(view==="campaigns")await loadCamps();
   if(view==="approved"){const cl=await api("/api/clips?status=approved");$("#appClips").innerHTML=cl.length?cl.map(card).join(""):'<div class="empty">Approve clips in the review queue.</div>'}
 }
 window.retry=async id=>{try{await api(`/api/projects/${id}/retry`,{method:"POST"});toast("Started again");load()}catch(e){toast(esc(e.message))}};
@@ -248,6 +262,57 @@ function renderStudio(){
 async function pollClip(){const p=await api(`/api/projects/${cur.project_id}`);const c=p.clips.find(x=>x.id===cur.id);cur={...c};if(c.render_status==="pending"&&view==="studio")setTimeout(pollClip,3000);else renderStudio()}
 async function nextClip(){counts();const rv=await api("/api/clips?status=review");if(rv.length){await openClip(rv[0].id)}else go("approved")}
 
+/* campaigns */
+const inr=n=>"₹"+Number(n||0).toLocaleString("en-IN",{maximumFractionDigits:n>=100?0:2});
+const num=n=>Number(n||0).toLocaleString("en-IN");
+const stB=s=>s==="active"?'<span class="badge b-ok">Active</span>':s==="paused"?'<span class="badge b-warn">Paused</span>':'<span class="badge">Done</span>';
+async function loadCamps(){
+  const [cs,cl,e]=await Promise.all([api("/api/campaigns"),api("/api/clients"),api("/api/earnings")]);
+  $("#campKpis").innerHTML=[["Earned",inr(e.earned),"from views on posted clips"],["Views",num(e.views),"on campaign posts"],["Posted",num(e.posted),"campaign posts"],["Active campaigns",e.active,`${cl.length} client${cl.length===1?"":"s"}`]].map(([l,v,h])=>`<div class="p kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="h">${h}</div></div>`).join("");
+  $("#tCamp").innerHTML=cs.length?cs.map(c=>{const pct=c.budget?Math.min(100,100*c.earned/c.budget):0;return `<tr class="row" onclick="openCamp(${c.id})"><td><b>${esc(c.name)}</b><div class="sub" style="font-size:12px">${esc(c.client)}${c.ends_on?` · ends ${new Date(c.ends_on).toLocaleDateString([], {day:"numeric",month:"short"})}`:""}</div></td>
+    <td class="mono">${inr(c.rate_per_1k)}</td><td class="mono">${c.posted} posted · ${c.scheduled} scheduled</td><td class="mono">${num(c.views)}</td>
+    <td><b class="mono">${inr(c.earned)}</b>${c.budget?`<div class="prog" style="margin-top:5px;width:120px" title="${Math.round(pct)}% of ${inr(c.budget)} budget"><span style="width:${pct}%"></span></div><div class="dim" style="font-size:11px">of ${inr(c.budget)}</div>`:""}</td><td>${stB(c.status)}</td></tr>`}).join(""):'<tr><td colspan="6" class="empty">No campaigns yet. Add the first creator or brand you clip for.</td></tr>';
+  $("#clientList").innerHTML=cl.length?`<table><thead><tr><th>Client</th><th>Contact</th><th>Campaigns</th><th>Earned</th><th></th></tr></thead><tbody>${cl.map(c=>`<tr><td><b>${esc(c.name)}</b>${c.notes?`<div class="sub" style="font-size:12px">${esc(c.notes)}</div>`:""}</td><td class="sub">${esc(c.contact||"–")}</td><td class="mono">${c.active} active / ${c.campaigns}</td><td class="mono">${inr(c.earned)}</td>
+    <td style="text-align:right"><button onclick="editClient(${c.id})">Edit</button></td></tr>`).join("")}</tbody></table>`:'<div class="sub">Clients are created with their first campaign.</div>';
+  window._clients=cl;
+}
+window.editClient=id=>{const c=_clients.find(x=>x.id===id);$("#cT").textContent="Client";
+  $("#campBody").innerHTML=`<div class="form"><div class="full"><label for="clN">Name</label><input id="clN" value="${esc(c.name)}"></div>
+   <div class="full"><label for="clC">Contact (email, phone or handle)</label><input id="clC" value="${esc(c.contact||"")}"></div>
+   <div class="full"><label for="clNo">Notes</label><textarea id="clNo">${esc(c.notes||"")}</textarea></div>
+   <div class="full" style="display:flex;gap:8px"><button class="pri" id="clSave">Save</button>${c.campaigns?"":'<button class="badb" id="clDel">Delete client</button>'}</div><div class="err full" id="cErr"></div></div>`;
+  $("#mCamp").classList.add("on");
+  $("#clSave").onclick=async()=>{try{await api(`/api/clients/${id}`,json("PATCH",{name:$("#clN").value,contact:$("#clC").value||null,notes:$("#clNo").value||null}));closeM("mCamp");toast("Saved");loadCamps()}catch(e){$("#cErr").textContent=e.message}};
+  if($("#clDel"))$("#clDel").onclick=async()=>{try{await api(`/api/clients/${id}`,{method:"DELETE"});closeM("mCamp");toast("Client deleted");loadCamps()}catch(e){$("#cErr").textContent=e.message}};
+};
+window.openCamp=async id=>{
+  const c=id?await api(`/api/campaigns/${id}`):{name:"",rate_per_1k:"",budget:"",platforms:["instagram","youtube"],brief:"",status:"active",client:""};
+  const cl=window._clients||await api("/api/clients");
+  $("#cT").textContent=id?c.name:"New campaign";
+  $("#campBody").innerHTML=`${id?`<div class="g k4" style="margin-bottom:14px">${[["Earned",inr(c.earned)],["Views",num(c.views)],["Posted",c.posted],["Approved clips",`${c.approved}/${c.clips}`]].map(([l,v])=>`<div class="p kpi" style="padding:12px"><div class="l">${l}</div><div class="v" style="font-size:20px">${v}</div></div>`).join("")}</div>`:""}
+   <div class="form">
+    <div><label for="caCl">Client</label><input id="caCl" list="clOpts" value="${esc(c.client)}" placeholder="e.g. Ankur Warikoo"><datalist id="clOpts">${cl.map(x=>`<option value="${esc(x.name)}">`).join("")}</datalist></div>
+    <div><label for="caN">Campaign name</label><input id="caN" value="${esc(c.name)}" placeholder="Jan finance shorts"></div>
+    <div><label for="caR">Rate per 1,000 views (₹)</label><input id="caR" type="number" min="0" step="0.5" value="${c.rate_per_1k}"></div>
+    <div><label for="caB">Budget cap (₹, optional)</label><input id="caB" type="number" min="0" value="${c.budget??""}"></div>
+    <div><label for="caS">Starts</label><input id="caS" type="date" value="${c.starts_on||""}"></div>
+    <div><label for="caE">Ends</label><input id="caE" type="date" value="${c.ends_on||""}"></div>
+    <div class="full"><label>Platforms</label><div class="chips">${Object.entries(PF).filter(([k])=>k!=="other").map(([k,v])=>`<label style="display:flex;gap:6px;align-items:center;color:var(--ink);margin:0 10px 0 0"><input type="checkbox" class="caP" value="${k}" ${c.platforms.includes(k)?"checked":""}> ${v}</label>`).join("")}</div></div>
+    <div class="full"><label for="caBr">Brief (what they want clipped, rules, links)</label><textarea id="caBr">${esc(c.brief||"")}</textarea></div>
+    ${id?`<div><label for="caSt">Status</label><select id="caSt">${["active","paused","done"].map(x=>`<option ${x===c.status?"selected":""}>${x}</option>`).join("")}</select></div>`:""}
+    <div class="full" style="display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="caSave">${id?"Save":"Create campaign"}</button>${id?'<button class="badb" id="caDel">Delete campaign</button>':""}</div><div class="err full" id="cErr"></div>
+    ${id?`<div class="full"><h2 style="margin:8px 0">Posts</h2>${c.posts.length?c.posts.map(p=>`<div class="duel"><video src="${esc(p.video_url)}#t=1" muted preload="metadata"></video><div><b>${esc(p.hook)}</b><div class="sub">${esc(PF[p.platform])} · ${p.status} · ${p.views!=null?num(p.views)+" views · "+inr(p.views/1000*c.rate_per_1k):"no views logged"}</div></div><button onclick="closeM('mCamp');openPost({id:${p.id}})">Open</button></div>`).join(""):'<div class="sub">No posts yet. Pick this campaign when you upload a video, then approve and schedule its clips.</div>'}
+      ${c.projects_list.length?`<h2 style="margin:14px 0 8px">Videos</h2>${c.projects_list.map(p=>`<div class="sub">${esc(p.title)} · ${p.status}</div>`).join("")}`:""}</div>`:""}
+   </div>`;
+  $("#mCamp").classList.add("on");
+  const err=e=>$("#cErr").textContent=e.message;
+  $("#caSave").onclick=async()=>{const b={client_name:$("#caCl").value.trim(),name:$("#caN").value.trim(),rate_per_1k:+$("#caR").value||0,budget:$("#caB").value===""?null:+$("#caB").value,
+      platforms:$$(".caP:checked").map(i=>i.value),brief:$("#caBr").value||null,starts_on:$("#caS").value||null,ends_on:$("#caE").value||null,status:id?$("#caSt").value:"active"};
+    try{await api(id?`/api/campaigns/${id}`:"/api/campaigns",json(id?"PATCH":"POST",b));closeM("mCamp");toast(id?"Saved":"Campaign created");counts();loadCamps()}catch(e){err(e)}};
+  if($("#caDel"))$("#caDel").onclick=async()=>{if(!confirm("Delete this campaign? Its videos and clips stay."))return;try{await api(`/api/campaigns/${id}`,{method:"DELETE"});closeM("mCamp");toast("Campaign deleted");counts();loadCamps()}catch(e){err(e)}};
+};
+$("#mCamp").onclick=e=>{if(e.target.id==="mCamp")closeM("mCamp")};
+
 /* calendar */
 const PF={instagram:"Instagram",youtube:"YouTube Shorts",tiktok:"TikTok",x:"X",other:"Other"};
 let calM=new Date();calM.setDate(1);let posts=[];
@@ -283,9 +348,10 @@ window.openPost=async({id,clip})=>{
     <div><label for="ppf">Platform</label><select id="ppf" ${isNew?"":"disabled"}>${Object.entries(PF).map(([k,v])=>`<option value="${k}" ${k===p.platform?"selected":""}>${v}</option>`).join("")}</select></div>
     <div><label for="pwhen">When (your time)</label><input id="pwhen" type="datetime-local" value="${localInput(new Date(p.scheduled_at))}" ${posted?"disabled":""}></div>
     <div class="full"><label for="pcap">Caption for this post</label><textarea id="pcap">${esc(capOf(p))}</textarea></div>
+    ${posted?`<div class="full"><label for="pviews">Views so far${p.rate_per_1k?` · earns ${inr(p.rate_per_1k)} per 1k for ${esc(p.campaign)}`:""}</label><input id="pviews" type="number" min="0" value="${p.views??""}" placeholder="e.g. 48200"></div>`:""}
     ${isNew?"":`<div class="full"><label for="purl">Link to the live post</label><input id="purl" placeholder="https://www.instagram.com/reel/…" value="${esc(p.posted_url||"")}"></div>`}
     <div class="full" style="display:flex;gap:8px;flex-wrap:wrap">
-      ${isNew?'<button class="pri" id="pSave">Schedule</button>':`${posted?"":'<button id="pSave">Save changes</button>'}<button class="okb" id="pDone">${posted?"Update link":"Mark as posted"}</button>`}
+      ${isNew?'<button class="pri" id="pSave">Schedule</button>':`${posted?"":'<button id="pSave">Save changes</button>'}<button class="okb" id="pDone">${posted?"Save link and views":"Mark as posted"}</button>`}
       <a href="${esc(p.video_url)}" download target="_blank" rel="noopener"><button type="button">Download video</button></a>
       <button type="button" id="pCopy">Copy caption</button>
       ${!isNew&&!posted?'<button class="badb" id="pDel">Unschedule</button>':""}</div>
@@ -297,7 +363,8 @@ window.openPost=async({id,clip})=>{
   const done=m=>{closeM("mPost");toast(m);counts();if(view==="calendar")loadCal()};
   if($("#pSave"))$("#pSave").onclick=async()=>{try{if(isNew)await api("/api/posts",json("POST",{clip_id:p.clip_id,platform:$("#ppf").value,scheduled_at:when(),caption:$("#pcap").value}));
       else await api(`/api/posts/${p.id}`,json("PATCH",{scheduled_at:when(),caption:$("#pcap").value}));done(isNew?"Scheduled · see Calendar":"Saved")}catch(e){err(e)}};
-  if($("#pDone"))$("#pDone").onclick=async()=>{try{const u=$("#purl").value.trim();await api(`/api/posts/${p.id}`,json("PATCH",u?{posted_url:u,caption:$("#pcap").value}:{status:"posted",caption:$("#pcap").value}));done("Marked as posted")}catch(e){err(e)}};
+  if($("#pDone"))$("#pDone").onclick=async()=>{try{const u=$("#purl").value.trim(),b=u?{posted_url:u,caption:$("#pcap").value}:{status:"posted",caption:$("#pcap").value};
+      if($("#pviews")&&$("#pviews").value!=="")b.views=Math.round(+$("#pviews").value);await api(`/api/posts/${p.id}`,json("PATCH",b));done("Marked as posted")}catch(e){err(e)}};
   if($("#pDel"))$("#pDel").onclick=async()=>{try{await api(`/api/posts/${p.id}`,{method:"DELETE"});done("Unscheduled")}catch(e){err(e)}};
 };
 $("#mPost").onclick=e=>{if(e.target.id==="mPost")closeM("mPost")};$("#mFill").onclick=e=>{if(e.target.id==="mFill")closeM("mFill")};
@@ -309,9 +376,10 @@ window.fill=async dry=>{try{const r=await api("/api/posts/autofill",json("POST",
 
 /* new project */
 let file=null;
-window.openNew=()=>{$("#mNew").classList.add("on");$("#newErr").textContent=""};
+window.openNew=async()=>{$("#mNew").classList.add("on");$("#newErr").textContent="";
+  try{const cs=await api("/api/campaigns?status=active");$("#fCamp").innerHTML='<option value="">None · own channel</option>'+cs.map(c=>`<option value="${c.id}">${esc(c.client)} · ${esc(c.name)}</option>`).join("")}catch(e){}};
 window.closeNew=()=>$("#mNew").classList.remove("on");
-$("#mNew").onclick=e=>{if(e.target.id==="mNew")closeNew()};document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeNew();closeM("mPost");closeM("mFill")}});
+$("#mNew").onclick=e=>{if(e.target.id==="mNew")closeNew()};document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeNew();closeM("mPost");closeM("mFill");closeM("mCamp")}});
 const drop=$("#drop");drop.onclick=()=>$("#file").click();drop.onkeydown=e=>{if(e.key==="Enter"||e.key===" ")$("#file").click()};
 $("#file").onchange=e=>pick(e.target.files[0]);drop.ondragover=e=>{e.preventDefault();drop.classList.add("over")};drop.ondragleave=()=>drop.classList.remove("over");
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove("over");pick(e.dataTransfer.files[0])};
@@ -329,7 +397,7 @@ $("#go").onclick=async()=>{
   if(!$("#fPerm").checked){$("#newErr").textContent="Confirm you have permission to clip this video.";return}
   $("#go").disabled=true;
   try{const url=await uploadFile(file);$("#go").textContent="Reading the video…";
-    await api("/api/projects",json("POST",{source_url:url,title:$("#fTitle").value,client:$("#fClient").value,clips:+$("#fClips").value,min:+$("#fMin").value,max:+$("#fMax").value,audience:$("#fAud").value,style:$("#fStyle").value,permission:true}));
+    await api("/api/projects",json("POST",{source_url:url,title:$("#fTitle").value,campaign_id:$("#fCamp").value?+$("#fCamp").value:null,clips:+$("#fClips").value,min:+$("#fMin").value,max:+$("#fMax").value,audience:$("#fAud").value,style:$("#fStyle").value,permission:true}));
     closeNew();file=null;$("#fName").textContent="";toast("Uploaded · Gemini is on it");go("projects")}
   catch(e){$("#newErr").textContent=e.message}
   finally{$("#go").disabled=false;$("#go").textContent="Upload and find clips";$("#upProg").style.display="none"}};
