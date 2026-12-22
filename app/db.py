@@ -108,6 +108,12 @@ CREATE TABLE IF NOT EXISTS campaigns (
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS campaign_id BIGINT REFERENCES campaigns(id) ON DELETE SET NULL;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS views BIGINT;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS views_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS post_views (               -- one row per views update, so growth can be charted over time
+  post_id BIGINT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  views   BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS post_views_post ON post_views(post_id, at);
 CREATE TABLE IF NOT EXISTS login_attempts (
   ip TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), ok BOOLEAN NOT NULL
 );

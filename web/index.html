@@ -74,6 +74,11 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
 .pc.posted{opacity:.55;text-decoration:line-through}.pc.due{outline:1px solid var(--warn)}.pc.cancelled{display:none}
 .duel{display:grid;grid-template-columns:56px 1fr auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .duel video{width:56px;aspect-ratio:9/16;border-radius:6px;object-fit:cover;background:#000}
+.tip{position:fixed;pointer-events:none;background:var(--panel2);border:1px solid var(--line2);border-radius:8px;padding:7px 10px;font-size:12px;z-index:70;display:none;line-height:1.5;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}.chart .ax{fill:var(--dim);font:11px Inter,sans-serif}.chart .gl{stroke:var(--line);stroke-width:1}
+.chart .hit{fill:transparent;cursor:crosshair}.chart .hit:hover+.bar,.chart .bar.hl{fill:var(--acc2)}
+.hb{display:grid;grid-template-columns:110px 1fr 70px;gap:10px;align-items:center;font-size:12.5px;margin:9px 0}
+.hb .t{height:10px;border-radius:0 4px 4px 0;background:var(--line)}.hb .t span{display:block;height:100%;border-radius:0 4px 4px 0;background:var(--acc)}
 @media(max-width:1050px){.studio{grid-template-columns:1fr 1fr}.studio>:last-child{grid-column:1/-1}}
 @media(max-width:820px){.app{grid-template-columns:1fr}aside{position:static;height:auto;flex-direction:row;flex-wrap:wrap}.health{display:none}.k4{grid-template-columns:1fr 1fr}.c2,.studio,.form{grid-template-columns:1fr}main{padding:16px}}
 </style>
@@ -87,6 +92,7 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
   <button class="nav" data-v="review">Review queue <span class="ct" id="ctR">0</span></button>
   <button class="nav" data-v="approved">Ready to post <span class="ct" id="ctA">0</span></button>
   <button class="nav" data-v="campaigns">Campaigns <span class="ct" id="ctC">0</span></button>
+  <button class="nav" data-v="analytics">Analytics</button>
   <button class="nav" data-v="calendar">Calendar <span class="ct" id="ctD">0</span></button>
   <div class="health" id="health">Checking server…</div><button class="nav" id="logout" style="margin-top:6px;font-size:12px">Sign out</button>
 </aside>
@@ -122,6 +128,24 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
   <div class="g k4" id="campKpis"></div>
   <div class="p" style="margin-top:12px;padding:6px 8px"><table><thead><tr><th>Campaign</th><th>Rate / 1k views</th><th>Posts</th><th>Views</th><th>Earned</th><th>Status</th></tr></thead><tbody id="tCamp"></tbody></table></div>
   <div class="p" style="margin-top:12px"><h2 style="margin-bottom:8px">Clients</h2><div id="clientList"></div></div>
+</section>
+
+<section class="view" id="v-analytics">
+  <div class="top"><div><h1>Analytics</h1><div class="sub">Views come from what you log on each posted clip. Once YouTube and Instagram are connected they'll update on their own.</div></div>
+    <select id="anDays" style="width:auto" aria-label="Time range"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select></div>
+  <div class="g k4" id="anKpis"></div>
+  <div class="p" id="anNeeds" style="margin-top:12px;display:none"></div>
+  <div class="p chart" style="margin-top:12px"><div class="top" style="margin-bottom:6px"><h2>Views gained per day</h2><span class="sub" id="anViewsSum"></span></div><div id="chViews"></div></div>
+  <div class="p chart" style="margin-top:12px"><div class="top" style="margin-bottom:6px"><h2>Earnings per day</h2><span class="sub" id="anEarnSum"></span></div><div id="chEarn"></div></div>
+  <div class="g c2" style="margin-top:12px">
+    <div class="p"><h2>Average views by platform</h2><div id="anPf"></div></div>
+    <div class="p"><h2>Average views by clip type</h2><div class="sub" style="font-size:12px">The moment types Gemini picks. Tells you what to ask for more of.</div><div id="anType"></div></div>
+  </div>
+  <div class="g c2" style="margin-top:12px">
+    <div class="p chart"><h2>Does the AI score predict views?</h2><div class="sub" id="anCorr" style="font-size:12px"></div><div id="chScore"></div></div>
+    <div class="p"><h2>Next 30 days forecast</h2><div id="anFc"></div></div>
+  </div>
+  <div class="p" style="margin-top:12px"><h2 style="margin-bottom:8px">Top posts</h2><table><thead><tr><th>Clip</th><th>Platform</th><th>Type</th><th>Score</th><th>Views</th><th>Earned</th></tr></thead><tbody id="anTop"></tbody></table></div>
 </section>
 
 <section class="view" id="v-calendar">
@@ -175,7 +199,7 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
   <div class="top" style="margin-bottom:14px"><h2 id="cT">Campaign</h2><button onclick="closeM('mCamp')" aria-label="Close">✕</button></div>
   <div id="campBody"></div>
 </div></div>
-<div class="toast" id="toast" role="status"></div>
+<div class="toast" id="toast" role="status"></div><div class="tip" id="tip" role="tooltip"></div>
 <div class="modal" id="mLogin" role="dialog" aria-modal="true" aria-labelledby="lT"><div class="mbox" style="width:min(380px,100%)">
   <div class="brand" style="padding:0 0 14px"><div class="logo"></div>Cutline</div>
   <h2 id="lT" style="margin-bottom:12px">Sign in</h2>
@@ -222,6 +246,7 @@ async function load(){
   if(view==="review"){const cl=await api("/api/clips?status=review");$("#revClips").innerHTML=cl.length?cl.map(card).join(""):'<div class="empty">All caught up.</div>';clearTimeout(pollT);if(cl.some(c=>c.render_status==="pending"))pollT=setTimeout(()=>view==="review"&&load(),3000)}
   if(view==="calendar")await loadCal();
   if(view==="campaigns")await loadCamps();
+  if(view==="analytics")await loadAn();
   if(view==="approved"){const cl=await api("/api/clips?status=approved");$("#appClips").innerHTML=cl.length?cl.map(card).join(""):'<div class="empty">Approve clips in the review queue.</div>'}
 }
 window.retry=async id=>{try{await api(`/api/projects/${id}/retry`,{method:"POST"});toast("Started again");load()}catch(e){toast(esc(e.message))}};
@@ -312,6 +337,54 @@ window.openCamp=async id=>{
   if($("#caDel"))$("#caDel").onclick=async()=>{if(!confirm("Delete this campaign? Its videos and clips stay."))return;try{await api(`/api/campaigns/${id}`,{method:"DELETE"});closeM("mCamp");toast("Campaign deleted");counts();loadCamps()}catch(e){err(e)}};
 };
 $("#mCamp").onclick=e=>{if(e.target.id==="mCamp")closeM("mCamp")};
+
+/* analytics */
+const tip=$("#tip");
+window.tipShow=(e,h)=>{tip.innerHTML=h;tip.style.display="block";const r=tip.getBoundingClientRect();let x=e.clientX+14,y=e.clientY-r.height-10;if(x+r.width>innerWidth-8)x=e.clientX-r.width-14;if(y<8)y=e.clientY+16;tip.style.left=x+"px";tip.style.top=y+"px"};
+window.tipHide=()=>tip.style.display="none";
+const nice=m=>{if(m<=0)return 4;const st=m/4,p=10**Math.floor(Math.log10(st)),f=st/p;return 4*(f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*p};  // axis max = 4 round steps
+const short=n=>n>=1e6?(n/1e6).toFixed(n>=1e7?0:1)+"M":n>=1e3?(n/1e3).toFixed(n>=1e4?0:1)+"k":String(Math.round(n));
+function barChart(el,rows,key,fmt){
+  const W=1000,H=220,L=48,B=26,T=8,n=rows.length,bw=(W-L)/n,max=nice(Math.max(...rows.map(r=>r[key]),0)),y=v=>T+(H-T-B)*(1-v/max);
+  let g="";for(let i=0;i<=4;i++){const v=max*i/4;g+=`<line class="gl" x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text class="ax" x="${L-8}" y="${y(v)+4}" text-anchor="end">${key==="earned"?"₹":""}${short(v)}</text>`}
+  const step=Math.ceil(n/8);let bars="";
+  rows.forEach((r,i)=>{const x=L+i*bw,h=Math.max(0,H-B-y(r[key])),w=Math.max(2,bw-2);const d=new Date(r.day+"T00:00");
+    const tipH=`<b>${d.toLocaleDateString([], {weekday:"short",day:"numeric",month:"short"})}</b><br>${num(r.views)} views gained<br>${inr(r.earned)} earned<br>${r.posts} posted`;
+    bars+=`<rect class="hit" x="${x}" y="${T}" width="${bw}" height="${H-B-T}" onmousemove="tipShow(event,'${tipH.replace(/'/g,"&#39;")}')" onmouseleave="tipHide()"/>`;
+    if(r[key]>0)bars+=`<path class="bar" fill="var(--acc)" pointer-events="none" d="M${x+1},${H-B} V${H-B-h+Math.min(4,h)} q0,-${Math.min(4,h)} ${Math.min(4,w/2)},-${Math.min(4,h)} H${x+1+w-Math.min(4,w/2)} q${Math.min(4,w/2)},0 ${Math.min(4,w/2)},${Math.min(4,h)} V${H-B} Z"/>`;
+    if(i%step===0)bars+=`<text class="ax" x="${x+bw/2}" y="${H-8}" text-anchor="middle">${d.toLocaleDateString([], {day:"numeric",month:"short"})}</text>`});
+  el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${key} per day">${g}<line x1="${L}" x2="${W}" y1="${H-B}" y2="${H-B}" stroke="var(--line2)"/>${bars}</svg>`;
+}
+function scatter(el,pts){
+  if(pts.length<2){el.innerHTML='<div class="empty" style="padding:24px">Needs views on at least 2 posts.</div>';return}
+  const W=500,H=240,L=48,B=30,T=8,R=10,mx=nice(Math.max(...pts.map(p=>p.views))),x=s=>L+(W-L-R)*s/100,y=v=>T+(H-T-B)*(1-v/mx);
+  let g="";for(let i=0;i<=4;i++){const v=mx*i/4;g+=`<line class="gl" x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}"/><text class="ax" x="${L-8}" y="${y(v)+4}" text-anchor="end">${short(v)}</text>`}
+  for(let s=0;s<=100;s+=25)g+=`<text class="ax" x="${x(s)}" y="${H-10}" text-anchor="middle">${s}</text>`;
+  const dots=pts.map(p=>`<circle cx="${x(p.score)}" cy="${y(p.views)}" r="5" fill="var(--acc)" stroke="var(--panel)" stroke-width="2" onmousemove="tipShow(event,'Score ${p.score}<br>${num(p.views)} views')" onmouseleave="tipHide()" style="cursor:crosshair"/>`).join("");
+  el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="AI score against views">${g}<line x1="${L}" x2="${W-R}" y1="${H-B}" y2="${H-B}" stroke="var(--line2)"/>${dots}<text class="ax" x="${W-R}" y="${H-B-6}" text-anchor="end">AI score →</text></svg>`;
+}
+const hbars=(rows,lab)=>{const v=rows.filter(r=>r.avg_views!=null);if(!v.length)return '<div class="sub" style="margin-top:10px">Appears once posts have views.</div>';
+  const mx=Math.max(...v.map(r=>r.avg_views),1);return v.map(r=>`<div class="hb" onmousemove="tipShow(event,'<b>${esc(lab(r.name))}</b><br>${r.posts} posts · ${num(r.views)} views<br>avg AI score ${r.avg_score}')" onmouseleave="tipHide()"><span>${esc(lab(r.name))}</span><div class="t"><span style="width:${100*r.avg_views/mx}%"></span></div><span class="mono" style="text-align:right">${short(r.avg_views)}</span></div>`).join("")};
+async function loadAn(){
+  const a=await api(`/api/analytics?days=${$("#anDays").value}&tz_offset_minutes=${-new Date().getTimezoneOffset()}`),t=a.totals,f=a.forecast;
+  const pv=a.daily.reduce((s,d)=>s+d.views,0),pe=a.daily.reduce((s,d)=>s+d.earned,0);
+  $("#anKpis").innerHTML=[["Views",num(t.views),`${num(pv)} gained in this period`],["Earned",inr(t.earned),"all campaigns, after budget caps"],["Median views per post",num(t.median_views),`${t.with_views} of ${t.posted} posts have views`],
+    ["Forecast, next 30 days",f.enough_data?inr(f.earned_30d):"–",f.enough_data?`${short(f.views_30d)} views expected`:"needs 3 posts with views"]].map(([l,v,h])=>`<div class="p kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="h">${h}</div></div>`).join("");
+  $("#anNeeds").style.display=a.needs_views.length?"block":"none";
+  $("#anNeeds").innerHTML=`<h2>${a.needs_views.length} posted clip${a.needs_views.length===1?"":"s"} without views</h2><div class="sub" style="margin-bottom:6px">Add their current views so the charts and earnings are right.</div>`+a.needs_views.map(p=>`<div class="duel"><video src="${esc(p.video_url)}#t=1" muted preload="metadata"></video><div><b>${esc(p.hook)}</b><div class="sub">${esc(PF[p.platform])} · posted ${new Date(p.posted_at).toLocaleDateString([], {day:"numeric",month:"short"})}</div></div><button onclick="openPost({id:${p.id}})">Add views</button></div>`).join("");
+  $("#anViewsSum").textContent=`${num(pv)} total`;$("#anEarnSum").textContent=`${inr(pe)} total · before budget caps`;
+  barChart($("#chViews"),a.daily,"views");barChart($("#chEarn"),a.daily,"earned");
+  $("#anPf").innerHTML=hbars(a.by_platform,n=>PF[n]||n);$("#anType").innerHTML=hbars(a.by_type,n=>n);
+  scatter($("#chScore"),a.score_vs_views);
+  const c=a.score_correlation;$("#anCorr").textContent=c==null?"Each dot is a post. A correlation shows up after 5 posts with views.":
+    `Correlation ${c}: ${c>=.5?"the score is a good guide. Approve high scorers first.":c>=.2?"a weak link. Use the score as a hint, not a rule.":c>-.2?"no real link yet. Trust your own eye over the score.":"higher scores are doing worse. Worth a look at what's going on."}`;
+  $("#anFc").innerHTML=f.enough_data?`<div class="kpi"><div class="v">${inr(f.earned_30d)}</div><div class="h">${num(f.views_30d)} views</div></div>
+    <div class="hb" style="grid-template-columns:1fr auto"><span>At your current daily pace</span><b class="mono">${inr(f.from_pace)}</b></div>
+    <div class="hb" style="grid-template-columns:1fr auto"><span>From ${f.scheduled_posts} scheduled post${f.scheduled_posts===1?"":"s"} (${num(f.median_views)} views each)</span><b class="mono">${inr(f.from_scheduled)}</b></div>
+    <div class="sub" style="font-size:12px;margin-top:10px">${esc(f.assumptions)}</div>`:`<div class="sub" style="margin-top:10px">Log views on at least 3 posted clips and a forecast appears here. ${esc(f.assumptions)}</div>`;
+  $("#anTop").innerHTML=a.top.length?a.top.map(p=>`<tr><td><b>${esc(p.hook)}</b>${p.campaign?`<div class="sub" style="font-size:12px">${esc(p.campaign)}</div>`:""}</td><td>${esc(PF[p.platform])}</td><td>${esc(p.type||"–")}</td><td class="mono">${p.score}</td><td class="mono">${num(p.views)}</td><td class="mono">${inr(p.views/1000*p.rate)}</td></tr>`).join(""):'<tr><td colspan="6" class="empty">No posts with views yet.</td></tr>';
+}
+$("#anDays").onchange=()=>loadAn();
 
 /* calendar */
 const PF={instagram:"Instagram",youtube:"YouTube Shorts",tiktok:"TikTok",x:"X",other:"Other"};

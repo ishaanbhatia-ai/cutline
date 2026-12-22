@@ -128,7 +128,10 @@ def patch(pid: int, body: PostPatch):
     if not data:
         raise HTTPException(400, "Nothing to change")
     cols = ", ".join(f"{k}=%s" for k in data)
-    db.run(f"UPDATE posts SET {cols}, updated_at=now() WHERE id=%s", (*data.values(), pid))
+    with db.conn() as c, c.transaction():
+        c.execute(f"UPDATE posts SET {cols}, updated_at=now() WHERE id=%s", (*data.values(), pid))
+        if "views" in data:
+            c.execute("INSERT INTO post_views(post_id, views) VALUES (%s,%s)", (pid, data["views"]))
     return get(pid)
 
 
