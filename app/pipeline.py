@@ -168,10 +168,11 @@ HANDLERS = {"transcribe": transcribe, "moments": moments, "render": render}
 def execute(kind, payload, attempt):
     """Run a job. Raise to retry; after the last attempt, record the failure and stop retrying."""
     if kind == "publish":
-        from . import youtube
+        from . import instagram, youtube
+        mod = instagram if payload.get("platform") == "instagram" else youtube
         try:
-            youtube.publish(payload)
-        except youtube.PermanentError:
+            mod.publish(payload)
+        except (youtube.PermanentError, instagram.PermanentError):
             return  # error already stored on the post; retrying won't help
         except Exception as e:
             if attempt < settings.max_attempts:

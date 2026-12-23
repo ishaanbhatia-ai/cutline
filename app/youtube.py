@@ -234,7 +234,14 @@ def accounts():
         "connected": bool(acc), "channel": acc and acc["channel_title"], "channel_id": acc and acc["channel_id"],
         "connected_at": acc and acc["connected_at"], "error": acc and acc["error"],
         "oauth_ready": oauth_ready(), "api_key": bool(api_key()), "audited": audited()},
-        "instagram": {"connected": False, "note": "Needs a Meta developer app with Instagram content publishing approved."}}
+        "instagram": _ig_status()}
+
+
+def _ig_status():
+    from . import instagram
+    acc = instagram.account()
+    return {"connected": bool(acc), "username": acc and acc["channel_title"], "connected_at": acc and acc["connected_at"],
+            "expires_at": acc and acc["token_expires_at"], "error": acc and acc["error"], "app_ready": instagram.ready()}
 
 
 @router.get("/accounts/youtube/connect")
@@ -304,11 +311,15 @@ def refresh_now():
 
 @router.post("/posts/{pid}/retry-upload")
 def retry_upload(pid: int):
-    p = db.one("SELECT id FROM posts WHERE id=%s AND platform='youtube' AND auto AND external_id IS NULL AND status='scheduled'", (pid,))
+    p = db.one("SELECT id, platform, scheduled_at FROM posts WHERE id=%s AND auto AND external_id IS NULL AND status='scheduled'", (pid,))
     if not p:
         raise HTTPException(409, "Nothing to retry for this post")
     db.run("UPDATE posts SET publish_error=NULL WHERE id=%s", (pid,))
-    schedule_upload(pid)
+    if p["platform"] == "instagram":
+        from .instagram import schedule_publish
+        schedule_publish(pid, p["scheduled_at"])
+    else:
+        schedule_upload(pid)
     return {"queued": True}
 
 
@@ -327,6 +338,14 @@ def cron(request: Request):
             out["views"] = refresh_views()
         except HTTPException as e:
             out["views_error"] = e.detail
+    from . import instagram
+    if instagram.account():
+        out["instagram_token_refreshed"] = instagram.refresh_token()
+        out["instagram_views"] = instagram.refresh_views()
+        # safety net: Instagram posts due in the next day whose queued message may have been lost
+        for p in db.all_("""SELECT id, scheduled_at FROM posts WHERE platform='instagram' AND auto AND status='scheduled'
+                            AND external_id IS NULL AND publish_error IS NULL AND scheduled_at < now() + interval '1 day'"""):
+            instagram.schedule_publish(p["id"], p["scheduled_at"])
     # uploads that never ran (e.g. channel connected after scheduling)
     for p in db.all_("""SELECT id FROM posts WHERE platform='youtube' AND auto AND status='scheduled' AND external_id IS NULL
                         AND publish_error IS NULL AND scheduled_at < now() + interval '2 days'"""):

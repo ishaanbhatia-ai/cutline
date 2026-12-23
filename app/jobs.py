@@ -3,6 +3,7 @@ Job dispatch. On Vercel: Vercel Queues (at-least-once, retries, per-topic concur
 Locally and in tests: an in-process thread pool with the same retry policy, so behaviour matches.
 """
 
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -12,12 +13,19 @@ TOPICS = {"transcribe": "cutline-transcribe", "moments": "cutline-moments", "ren
 
 _local = ThreadPoolExecutor(max_workers=3, thread_name_prefix="cutline-job")
 _inline = False  # tests flip this to run jobs synchronously
+deferred: list = []  # inline mode: delayed jobs are recorded here instead of run (tests inspect them)
 
 
-def enqueue(kind: str, payload: dict, key: str) -> None:
+def enqueue(kind: str, payload: dict, key: str, delay: float = 0) -> None:
     if settings.on_vercel:
         from vercel.queue.sync import send
-        send(TOPICS[kind], payload, idempotency_key=key)
+        send(TOPICS[kind], payload, idempotency_key=key, delay=int(delay) if delay >= 1 else None)
+        return
+    if delay >= 1:
+        if _inline:
+            deferred.append((kind, payload, delay))
+        else:
+            threading.Timer(delay, lambda: _local.submit(_run_local, kind, payload)).start()
         return
     if _inline:
         _run_local(kind, payload)

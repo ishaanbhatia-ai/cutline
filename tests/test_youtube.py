@@ -88,7 +88,7 @@ def test_auto_upload_needs_channel_and_youtube(client):
     db.run("DELETE FROM accounts")
     cid = make_post(status=None)
     when = (datetime.now(UTC) + timedelta(days=1)).isoformat()
-    assert client.post("/api/posts", json={"clip_id": cid, "platform": "instagram", "scheduled_at": when, "auto": True}).status_code == 400
+    assert client.post("/api/posts", json={"clip_id": cid, "platform": "tiktok", "scheduled_at": when, "auto": True}).status_code == 400
     assert client.post("/api/posts", json={"clip_id": cid, "platform": "youtube", "scheduled_at": when, "auto": True}).status_code == 409
 
 

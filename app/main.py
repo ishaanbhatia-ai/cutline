@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 import cutline_ai as ai
 
-from . import analytics, auth, campaigns, db, pipeline, schedule, storage, youtube
+from . import analytics, auth, campaigns, db, pipeline, instagram, schedule, storage, youtube
 from .config import settings
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,6 +23,8 @@ app.include_router(campaigns.router)
 app.include_router(analytics.router)
 app.include_router(youtube.router)
 app.include_router(youtube.public)
+app.include_router(instagram.router)
+app.include_router(instagram.public)
 
 
 @app.exception_handler(db.NotConfigured)

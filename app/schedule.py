@@ -66,20 +66,27 @@ def create(body: PostIn):
     if not row:
         raise HTTPException(409, f"Already posted on {body.platform}")
     if auto:
-        from .youtube import schedule_upload
-        schedule_upload(row["id"])
+        _queue_auto(row["id"], body.platform, body.scheduled_at)
     return get(row["id"])
 
 
 def _check_auto(platform: str, auto: bool) -> bool:
     if not auto:
         return False
-    if platform != "youtube":
-        raise HTTPException(400, "Auto-posting is only available for YouTube so far")
-    from .youtube import account
-    if not account():
-        raise HTTPException(409, "Connect your YouTube channel first (Accounts page)")
+    if platform not in ("youtube", "instagram"):
+        raise HTTPException(400, "Auto-posting is available for YouTube and Instagram")
+    if not db.one("SELECT 1 FROM accounts WHERE platform=%s", (platform,)):
+        raise HTTPException(409, f"Connect your {'YouTube channel' if platform == 'youtube' else 'Instagram account'} first (Accounts page)")
     return True
+
+
+def _queue_auto(pid: int, platform: str, at) -> None:
+    if platform == "youtube":
+        from .youtube import schedule_upload
+        schedule_upload(pid)
+    else:
+        from .instagram import schedule_publish
+        schedule_publish(pid, at)
 
 
 @router.get("")
@@ -150,6 +157,8 @@ def patch(pid: int, body: PostPatch):
         c.execute(f"UPDATE posts SET {cols}, updated_at=now() WHERE id=%s", (*data.values(), pid))
         if "views" in data:
             c.execute("INSERT INTO post_views(post_id, views) VALUES (%s,%s)", (pid, data["views"]))
+    if cur["auto"] and cur["platform"] == "instagram" and "scheduled_at" in data and not cur["external_id"]:
+        _queue_auto(pid, "instagram", data["scheduled_at"])  # the old queued message sees the new time and drops itself
     return get(pid)
 
 
