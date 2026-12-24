@@ -128,6 +128,45 @@ ALTER TABLE posts ADD COLUMN IF NOT EXISTS external_id TEXT;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS publish_error TEXT;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS container_id TEXT;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS token_expires_at TIMESTAMPTZ;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS billed_views BIGINT NOT NULL DEFAULT 0;   -- views already invoiced
+CREATE TABLE IF NOT EXISTS billing_settings (          -- your business details, printed on invoices (single row)
+  id             INT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  business_name  TEXT NOT NULL DEFAULT '',
+  address        TEXT NOT NULL DEFAULT '',
+  email          TEXT NOT NULL DEFAULT '',
+  tax_id         TEXT NOT NULL DEFAULT '',             -- GSTIN / PAN, optional
+  payment_details TEXT NOT NULL DEFAULT '',            -- UPI ID / bank details, as you want them printed
+  tax_label      TEXT NOT NULL DEFAULT 'GST',
+  tax_rate       NUMERIC(5,2) NOT NULL DEFAULT 0,      -- percent; 0 if not registered
+  prefix         TEXT NOT NULL DEFAULT 'CL',
+  next_number    INT NOT NULL DEFAULT 1,
+  due_days       INT NOT NULL DEFAULT 7,
+  notes          TEXT NOT NULL DEFAULT 'Thank you for working with us.'
+);
+INSERT INTO billing_settings(id) VALUES (1) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS invoices (
+  id           BIGSERIAL PRIMARY KEY,
+  number       TEXT NOT NULL UNIQUE,
+  client_id    BIGINT NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
+  issued_on    DATE NOT NULL DEFAULT CURRENT_DATE,
+  due_on       DATE NOT NULL,
+  lines        JSONB NOT NULL,                       -- [{description, quantity, unit, rate, amount, campaign_id}]
+  subtotal     NUMERIC(12,2) NOT NULL,
+  tax          NUMERIC(12,2) NOT NULL DEFAULT 0,
+  total        NUMERIC(12,2) NOT NULL,
+  seller       JSONB NOT NULL,                       -- snapshot of your details at issue time
+  status       TEXT NOT NULL DEFAULT 'draft',        -- draft | sent | paid | void
+  paid_on      DATE,
+  note         TEXT,
+  share_token  TEXT NOT NULL UNIQUE,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS invoice_posts (             -- which views each invoice billed, so nothing is billed twice
+  invoice_id BIGINT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+  post_id    BIGINT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  views      BIGINT NOT NULL,
+  PRIMARY KEY (invoice_id, post_id)
+);
 CREATE TABLE IF NOT EXISTS login_attempts (
   ip TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(), ok BOOLEAN NOT NULL
 );

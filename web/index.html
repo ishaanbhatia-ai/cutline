@@ -94,6 +94,7 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
   <button class="nav" data-v="campaigns">Campaigns <span class="ct" id="ctC">0</span></button>
   <button class="nav" data-v="analytics">Analytics</button>
   <button class="nav" data-v="calendar">Calendar <span class="ct" id="ctD">0</span></button>
+  <button class="nav" data-v="billing">Billing <span class="ct" id="ctB">0</span></button>
   <button class="nav" data-v="accounts">Accounts</button>
   <div class="health" id="health">Checking server…</div><button class="nav" id="logout" style="margin-top:6px;font-size:12px">Sign out</button>
 </aside>
@@ -147,6 +148,14 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
     <div class="p"><h2>Next 30 days forecast</h2><div id="anFc"></div></div>
   </div>
   <div class="p" style="margin-top:12px"><h2 style="margin-bottom:8px">Top posts</h2><table><thead><tr><th>Clip</th><th>Platform</th><th>Type</th><th>Score</th><th>Views</th><th>Earned</th></tr></thead><tbody id="anTop"></tbody></table></div>
+</section>
+
+<section class="view" id="v-billing">
+  <div class="top"><div><h1>Billing</h1><div class="sub">Invoices from campaign earnings. Each one bills only views gained since the last invoice, within budget, so nothing is charged twice.</div></div>
+    <div style="display:flex;gap:8px"><button onclick="openBillSettings()">Your business details</button><button class="pri" onclick="openInv()">+ New invoice</button></div></div>
+  <div class="g k4" id="billKpis"></div>
+  <div class="p" id="readyBox" style="margin-top:12px;display:none"><h2 style="margin-bottom:8px">Ready to bill</h2><div id="readyList"></div></div>
+  <div class="p" style="margin-top:12px;padding:6px 8px"><table><thead><tr><th>Invoice</th><th>Client</th><th>Issued</th><th>Due</th><th>Total</th><th>Status</th></tr></thead><tbody id="tInv"></tbody></table></div>
 </section>
 
 <section class="view" id="v-accounts">
@@ -211,6 +220,8 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
   <div class="top" style="margin-bottom:14px"><h2 id="cT">Campaign</h2><button onclick="closeM('mCamp')" aria-label="Close">✕</button></div>
   <div id="campBody"></div>
 </div></div>
+<div class="modal" id="mBill" role="dialog" aria-modal="true" aria-labelledby="bT"><div class="mbox" style="width:min(720px,100%)">
+  <div class="top" style="margin-bottom:14px"><h2 id="bT">Invoice</h2><button onclick="closeM('mBill')" aria-label="Close">✕</button></div><div id="billBody"></div></div></div>
 <div class="toast" id="toast" role="status"></div><div class="tip" id="tip" role="tooltip"></div>
 <div class="modal" id="mLogin" role="dialog" aria-modal="true" aria-labelledby="lT"><div class="mbox" style="width:min(380px,100%)">
   <div class="brand" style="padding:0 0 14px"><div class="logo"></div>Cutline</div>
@@ -260,6 +271,7 @@ async function load(){
   if(view==="campaigns")await loadCamps();
   if(view==="analytics")await loadAn();
   if(view==="accounts")await loadAcc();
+  if(view==="billing")await loadBill();
   if(view==="approved"){const cl=await api("/api/clips?status=approved");$("#appClips").innerHTML=cl.length?cl.map(card).join(""):'<div class="empty">Approve clips in the review queue.</div>'}
 }
 window.retry=async id=>{try{await api(`/api/projects/${id}/retry`,{method:"POST"});toast("Started again");load()}catch(e){toast(esc(e.message))}};
@@ -399,6 +411,59 @@ async function loadAn(){
 }
 $("#anDays").onchange=()=>loadAn();
 
+/* billing */
+const IST={draft:["","Draft"],sent:["b-warn","Sent"],paid:["b-ok","Paid"],void:["b-hot","Void"]};
+const invBadge=i=>i.overdue?'<span class="badge b-hot">Overdue</span>':`<span class="badge ${IST[i.status][0]}">${IST[i.status][1]}</span>`;
+const dShort=d=>d?new Date(d+"T00:00").toLocaleDateString([], {day:"numeric",month:"short",year:"numeric"}):"–";
+async function loadBill(){const [l,r]=await Promise.all([api("/api/invoices"),api("/api/billing/unbilled")]);
+  const ready=r.reduce((a,x)=>a+x.amount,0);$("#ctB").textContent=l.overdue||0;
+  $("#billKpis").innerHTML=[["Ready to bill",inr(ready),`${r.length} client${r.length===1?"":"s"} with unbilled views`],["Unpaid",inr(l.unpaid),"draft and sent invoices"],["Overdue",l.overdue,"sent and past due"],["Paid this month",inr(l.paid_this_month),""]]
+    .map(([a,v,h])=>`<div class="p kpi"><div class="l">${a}</div><div class="v">${v}</div><div class="h">${h}</div></div>`).join("");
+  $("#readyBox").style.display=r.length?"block":"none";
+  $("#readyList").innerHTML=r.map(x=>`<div class="duel" style="grid-template-columns:1fr auto auto"><div><b>${esc(x.client)}</b><div class="sub">${num(x.views)} new views</div></div><b class="mono">${inr(x.amount)}</b><button class="pri" onclick="openInv(${x.client_id})">Create invoice</button></div>`).join("");
+  $("#tInv").innerHTML=l.invoices.length?l.invoices.map(i=>`<tr class="row" onclick="showInv(${i.id})"><td class="mono"><b>${esc(i.number)}</b></td><td>${esc(i.client)}</td><td>${dShort(i.issued_on)}</td><td>${dShort(i.due_on)}</td><td class="mono"><b>${inr(i.total)}</b></td><td>${invBadge(i)}</td></tr>`).join(""):'<tr><td colspan="6" class="empty">No invoices yet. Once campaign posts have views, clients show up under "Ready to bill".</td></tr>'}
+window.openBillSettings=async()=>{const s=await api("/api/billing/settings");$("#bT").textContent="Your business details";
+  const f=(id,l,v,ph="",ta=false)=>`<div class="full"><label for="${id}">${l}</label>${ta?`<textarea id="${id}" placeholder="${ph}">${esc(v)}</textarea>`:`<input id="${id}" value="${esc(v)}" placeholder="${ph}">`}</div>`;
+  $("#billBody").innerHTML=`<div class="sub" style="margin-bottom:10px">Printed on every invoice. Each invoice keeps a copy, so later edits don't change old invoices.</div><div class="form">
+   ${f("bsN","Business or your name",s.business_name,"Ishaan Bhatia")}${f("bsA","Address",s.address,"Mumbai, Maharashtra",true)}${f("bsE","Email",s.email)}${f("bsT","GSTIN / PAN (optional)",s.tax_id)}
+   ${f("bsP","How clients pay you (printed as written)",s.payment_details,"UPI: yourname@bank\nBank: … IFSC: …",true)}
+   <div><label for="bsTL">Tax name</label><input id="bsTL" value="${esc(s.tax_label)}"></div><div><label for="bsTR">Tax % (0 if not registered)</label><input id="bsTR" type="number" min="0" max="40" step="0.5" value="${s.tax_rate}"></div>
+   <div><label for="bsPx">Invoice prefix</label><input id="bsPx" value="${esc(s.prefix)}"></div><div><label for="bsD">Payment due in (days)</label><input id="bsD" type="number" min="0" value="${s.due_days}"></div>
+   ${f("bsNo","Footer note",s.notes)}<div class="full"><button class="pri" id="bsSave">Save</button></div><div class="err full" id="bsErr"></div></div>`;
+  $("#mBill").classList.add("on");
+  $("#bsSave").onclick=async()=>{try{await api("/api/billing/settings",json("PUT",{business_name:$("#bsN").value,address:$("#bsA").value,email:$("#bsE").value,tax_id:$("#bsT").value,payment_details:$("#bsP").value,
+    tax_label:$("#bsTL").value||"GST",tax_rate:+$("#bsTR").value||0,prefix:$("#bsPx").value||"CL",due_days:+$("#bsD").value||0,notes:$("#bsNo").value}));closeM("mBill");toast("Saved")}catch(e){$("#bsErr").textContent=e.message}}};
+window.openInv=async cid=>{const cl=await api("/api/clients");$("#bT").textContent="New invoice";
+  if(!cl.length){toast("Add a client on the Campaigns page first");return}
+  $("#billBody").innerHTML=`<div class="form"><div class="full"><label for="ivC">Client</label><select id="ivC">${cl.map(c=>`<option value="${c.id}" ${c.id===cid?"selected":""}>${esc(c.name)}</option>`).join("")}</select></div>
+   <div class="full"><label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="ivV" checked> Bill new views on their campaigns</label></div>
+   <div class="full"><label>Extra lines (editing fee, thumbnails…)</label><div id="ivX"></div><button type="button" id="ivAdd" style="margin-top:6px">+ Add a line</button></div>
+   <div class="full"><label for="ivN">Note on the invoice (optional)</label><input id="ivN" placeholder="e.g. December clips"></div>
+   <div class="full" id="ivPrev"></div><div class="full" style="display:flex;gap:8px"><button class="pri" id="ivGo">Create invoice</button></div><div class="err full" id="ivErr"></div></div>`;
+  $("#mBill").classList.add("on");
+  const body=()=>({client_id:+$("#ivC").value,include_views:$("#ivV").checked,note:$("#ivN").value||null,
+    extra:$$(".ivx").map(r=>({description:r.querySelector(".d").value.trim(),amount:+r.querySelector(".a").value})).filter(x=>x.description&&x.amount>0)});
+  const prev=async()=>{try{const p=await api("/api/invoices/preview",json("POST",body()));
+    $("#ivPrev").innerHTML=p.lines.length?`<table><tbody>${p.lines.map(x=>`<tr><td style="font-size:13px">${esc(x.description)}</td><td class="mono" style="text-align:right">${inr(x.amount)}</td></tr>`).join("")}
+      ${p.tax?`<tr><td class="sub">${esc(p.tax_label)} (${p.tax_rate}%)</td><td class="mono" style="text-align:right">${inr(p.tax)}</td></tr>`:""}<tr><td><b>Total</b></td><td class="mono" style="text-align:right"><b>${inr(p.total)}</b></td></tr></tbody></table>`
+      :'<div class="sub">Nothing to bill yet for this client: no new views on posted campaign clips. Add an extra line to bill something else.</div>'}catch(e){$("#ivErr").textContent=e.message}};
+  $("#ivAdd").onclick=()=>{const d=document.createElement("div");d.className="ivx";d.style="display:grid;grid-template-columns:1fr 120px auto;gap:6px;margin-top:6px";
+    d.innerHTML='<input class="d" placeholder="Description" aria-label="Line description"><input class="a" type="number" min="0" placeholder="₹" aria-label="Amount"><button type="button" aria-label="Remove line">✕</button>';
+    d.querySelector("button").onclick=()=>{d.remove();prev()};d.querySelectorAll("input").forEach(i=>i.onchange=prev);$("#ivX").appendChild(d)};
+  $("#ivC").onchange=prev;$("#ivV").onchange=prev;prev();
+  $("#ivGo").onclick=async()=>{$("#ivErr").textContent="";try{const i=await api("/api/invoices",json("POST",body()));toast(`Invoice ${i.number} created`);loadBill();showInv(i.id)}catch(e){$("#ivErr").textContent=e.message}}};
+window.showInv=async id=>{const i=await api("/api/invoices/"+id),link=`${location.origin}/i/${i.share_token}`;$("#bT").textContent=`Invoice ${i.number}`;
+  $("#billBody").innerHTML=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${invBadge(i)}<span class="sub">${esc(i.client)} · issued ${dShort(i.issued_on)} · due ${dShort(i.due_on)}${i.paid_on?" · paid "+dShort(i.paid_on):""}</span></div>
+   <table><tbody>${i.lines.map(x=>`<tr><td style="font-size:13px">${esc(x.description)}</td><td class="mono" style="text-align:right">${inr(x.amount)}</td></tr>`).join("")}
+   ${i.tax?`<tr><td class="sub">${esc(i.seller.tax_label)} (${i.seller.tax_rate}%)</td><td class="mono" style="text-align:right">${inr(i.tax)}</td></tr>`:""}<tr><td><b>Total</b></td><td class="mono" style="text-align:right"><b>${inr(i.total)}</b></td></tr></tbody></table>
+   ${i.status==="draft"?'<div class="sub" style="margin:10px 0">Drafts are private. Mark it sent to share the link with your client.</div>':i.status!=="void"?`<div class="sec" style="font-size:12px;color:var(--dim);margin-top:12px">Link for your client (they can print or save it as PDF)</div><div style="display:flex;gap:6px;margin-top:6px"><input readonly value="${esc(link)}" aria-label="Invoice link"><button onclick='copy(${JSON.stringify(link)})'>Copy</button><a href="${esc(link)}" target="_blank" rel="noopener"><button type="button">Open ↗</button></a></div>`:""}
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">${i.status==="void"?'<span class="sub">This invoice is void. Its views can go on a new invoice.</span>':`
+     ${i.status==="draft"?'<button class="pri" onclick="setInv('+id+',\'sent\')">Mark as sent</button>':""}${i.status!=="paid"?'<button class="okb" onclick="setInv('+id+',\'paid\')">Mark as paid</button>':""}
+     <button class="badb" onclick="if(confirm('Void this invoice? Its views go back to unbilled.'))setInv(${id},'void')">Void</button>`}</div>`;
+  $("#mBill").classList.add("on")};
+window.setInv=async(id,s)=>{try{await api("/api/invoices/"+id,json("PATCH",{status:s}));toast({sent:"Marked sent: copy the link for your client",paid:"Marked paid",void:"Voided"}[s]);loadBill();showInv(id)}catch(e){toast(e.message)}};
+$("#mBill").onclick=e=>{if(e.target.id==="mBill")closeM("mBill")};
+
 /* accounts */
 let ACC=null;
 async function loadAcc(){
@@ -502,7 +567,7 @@ let file=null;
 window.openNew=async()=>{$("#mNew").classList.add("on");$("#newErr").textContent="";
   try{const cs=await api("/api/campaigns?status=active");$("#fCamp").innerHTML='<option value="">None · own channel</option>'+cs.map(c=>`<option value="${c.id}">${esc(c.client)} · ${esc(c.name)}</option>`).join("")}catch(e){}};
 window.closeNew=()=>$("#mNew").classList.remove("on");
-$("#mNew").onclick=e=>{if(e.target.id==="mNew")closeNew()};document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeNew();closeM("mPost");closeM("mFill");closeM("mCamp")}});
+$("#mNew").onclick=e=>{if(e.target.id==="mNew")closeNew()};document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeNew();closeM("mPost");closeM("mFill");closeM("mCamp");closeM("mBill")}});
 const drop=$("#drop");drop.onclick=()=>$("#file").click();drop.onkeydown=e=>{if(e.key==="Enter"||e.key===" ")$("#file").click()};
 $("#file").onchange=e=>pick(e.target.files[0]);drop.ondragover=e=>{e.preventDefault();drop.classList.add("over")};drop.ondragleave=()=>drop.classList.remove("over");
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove("over");pick(e.dataTransfer.files[0])};

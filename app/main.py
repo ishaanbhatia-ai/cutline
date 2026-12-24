@@ -12,13 +12,15 @@ from pydantic import BaseModel, Field
 
 import cutline_ai as ai
 
-from . import analytics, auth, campaigns, db, pipeline, instagram, schedule, storage, youtube
+from . import analytics, auth, billing, campaigns, db, pipeline, instagram, schedule, storage, youtube
 from .config import settings
 
 ROOT = Path(__file__).resolve().parent.parent
 app = FastAPI(title="Cutline API", docs_url="/api/docs", openapi_url="/api/openapi.json")
 authed = [Depends(auth.require)]
 app.include_router(schedule.router)
+app.include_router(billing.router)
+app.include_router(billing.public)
 app.include_router(campaigns.router)
 app.include_router(analytics.router)
 app.include_router(youtube.router)
